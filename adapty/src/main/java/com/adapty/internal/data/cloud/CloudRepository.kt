@@ -123,15 +123,15 @@ internal class CloudRepository(
             }
         }
 
-    fun getFlowViewConfiguration(flowId: String, versionId: String, layoutId: String?): Response<Map<String, Any>> =
+    fun getFlowViewConfiguration(flowId: String, versionId: String, layoutId: String?, locale: String?): Response<Map<String, Any>> =
         httpClient.newCall(
-            mainRequestFactory.getFlowViewConfigurationRequest(flowId, versionId, layoutId),
+            mainRequestFactory.getFlowViewConfigurationRequest(flowId, versionId, layoutId, locale),
             object : TypeToken<Map<String, Any>>() {}.type
         )
 
-    fun getFlowViewConfigurationFallback(flowId: String, versionId: String, layoutId: String?): Response<Map<String, Any>> =
+    fun getFlowViewConfigurationFallback(flowId: String, versionId: String, layoutId: String?, locale: String?): Response<Map<String, Any>> =
         httpClient.newCall(
-            auxRequestFactory.getFlowViewConfigurationFallbackRequest(flowId, versionId, layoutId),
+            auxRequestFactory.getFlowViewConfigurationFallbackRequest(flowId, versionId, layoutId, locale),
             object : TypeToken<Map<String, Any>>() {}.type
         )
 

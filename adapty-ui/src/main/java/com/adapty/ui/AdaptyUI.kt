@@ -14,6 +14,7 @@ import androidx.javascriptengine.JavaScriptSandbox
 import com.adapty.Adapty
 import com.adapty.internal.di.Dependencies
 import com.adapty.internal.data.models.DeviceInfo
+import com.adapty.internal.data.models.FlowRequestLocale
 import com.adapty.internal.di.Dependencies.inject
 import com.adapty.internal.utils.DEFAULT_PLACEMENT_LOCALE
 import com.adapty.internal.utils.DEFAULT_PLACEMENT_TIMEOUT
@@ -229,13 +230,23 @@ public object AdaptyUI {
             loadTimeout,
             customLayoutId,
             deviceInfoOverride,
-            transform = { rawConfig ->
-                val localeId = localizationStrategy.resolve(
+            resolveRequestLocale = { locales, defaultLocale ->
+                localizationStrategy.resolve(
                     preferredLocales,
-                    viewConfigMapper.mapToLocalizationSource(rawConfig),
-                    viewConfigMapper.isLegacyFormat(rawConfig),
-                ) ?: DEFAULT_PLACEMENT_LOCALE
-                log(VERBOSE) { "$LOG_PREFIX getFlowConfiguration: preferredLocales = $preferredLocales, strategy = $localizationStrategy -> $localeId" }
+                    AdaptyUiLocalizationSource(locales, defaultLocale),
+                    isLegacyFormat = false,
+                )
+            },
+            transform = { rawConfig, requestLocale ->
+                val localeId = when (requestLocale) {
+                    is FlowRequestLocale.Resolved -> requestLocale.locale
+                    FlowRequestLocale.Unresolved -> localizationStrategy.resolve(
+                        preferredLocales,
+                        viewConfigMapper.mapToLocalizationSource(rawConfig),
+                        viewConfigMapper.isLegacyFormat(rawConfig),
+                    )
+                } ?: DEFAULT_PLACEMENT_LOCALE
+                log(VERBOSE) { "$LOG_PREFIX getFlowConfiguration: preferredLocales = $preferredLocales, strategy = $localizationStrategy, requestLocale = $requestLocale -> $localeId" }
                 viewConfigMapper.map(rawConfig, flow, localeId)
             },
             callback = callback,

@@ -141,8 +141,14 @@ class CrossplatformUiHelper internal constructor(
                     clearFlowUiDataCache(id)
                 }
                 currentActivity.runOnUiThread {
-                    currentActivity.close()
-                    flowUiManager.isShown = false
+                    val activity = flowUiManager.getCurrentView()?.context as? AdaptyUiActivity
+                    if (activity != null && !activity.isDestroyed && flowUiManager.currentViewId == id) {
+                        activity.close()
+                        flowUiManager.isShown = false
+                    } else {
+                        flowUiManager.removePendingDismissCallback(id, onSuccess)
+                        onSuccess(Unit)
+                    }
                 }
             } else {
                 dismissNotPresentedView(id, destroy, onSuccess)

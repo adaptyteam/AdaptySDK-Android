@@ -77,7 +77,10 @@ class AdaptyUiActivity : FragmentActivity() {
 
     override fun onDestroy() {
         if (!isChangingConfigurations) {
-            flowUiManager?.isShown = false
+            flowUiManager?.let { manager ->
+                manager.isShown = false
+                if (manager.getCurrentView()?.context === this) manager.clearCurrentView()
+            }
         }
         super.onDestroy()
     }

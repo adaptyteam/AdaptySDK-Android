@@ -9,6 +9,10 @@ internal class UiSchemaDto(
     val layouts: List<LayoutDto>,
     @SerializedName("grids")
     val grids: List<GridDto>,
+    @SerializedName("locales")
+    val locales: List<String>?,
+    @SerializedName("default_locale")
+    val defaultLocale: String?,
 )
 
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)

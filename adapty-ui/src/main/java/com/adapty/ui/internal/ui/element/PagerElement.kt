@@ -7,17 +7,23 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollConfiguration
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
@@ -34,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isFinite
@@ -131,7 +138,10 @@ public class PagerElement internal constructor(
         }
         val pagerState = rememberPagerState(initialPage = bindingPage ?: 0, pageCount = { pages.size })
         val interactionSource = pagerState.interactionSource
-        val isDragged = interactionSource.collectIsDraggedAsState()
+        val isPagerDragged by interactionSource.collectIsDraggedAsState()
+        val indicatorInteractionSource = remember { MutableInteractionSource() }
+        val isIndicatorDragged by indicatorInteractionSource.collectIsDraggedAsState()
+        val isDragged = isPagerDragged || isIndicatorDragged
         val wasInterrupted = remember { mutableStateOf(false) }
         val wasFinishedForever = remember { mutableStateOf(false) }
         val context = LocalContext.current
@@ -162,9 +172,9 @@ public class PagerElement internal constructor(
         }
 
         if (animation != null && pages.size > 1) {
-            val shouldAnimate = !isDragged.value && (interactionBehavior != CANCEL_ANIMATION || !wasInterrupted.value) && !wasFinishedForever.value
+            val shouldAnimate = !isDragged && (interactionBehavior != CANCEL_ANIMATION || !wasInterrupted.value) && !wasFinishedForever.value
             LaunchedEffect(shouldAnimate) {
-                if (isDragged.value) wasInterrupted.value = true
+                if (isDragged) wasInterrupted.value = true
                 if (!shouldAnimate) return@LaunchedEffect
 
                 delay(if (wasInterrupted.value) animation.afterInteractionDelayMillis.coerceAtLeast(500L) else animation.startDelayMillis)
@@ -225,11 +235,7 @@ public class PagerElement internal constructor(
                             .graphicsLayer { clip = true }
                         when (pagerIndicator.vAlign) {
                             VerticalAlign.TOP -> {
-                                renderHorizontalPagerIndicator(
-                                    pagerState = pagerState,
-                                    data = pagerIndicator,
-                                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                                )
+                                renderStackedPagerIndicator(pagerState, pagerIndicator, indicatorInteractionSource)
                                 IntrinsicSafeBoxWithConstraints(viewportModifier, Alignment.Center) {
                                     renderHorizontalPager(
                                         maxWidth,
@@ -254,11 +260,7 @@ public class PagerElement internal constructor(
                                         pages,
                                     )
                                 }
-                                renderHorizontalPagerIndicator(
-                                    pagerState = pagerState,
-                                    data = pagerIndicator,
-                                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                                )
+                                renderStackedPagerIndicator(pagerState, pagerIndicator, indicatorInteractionSource)
                             }
                             else -> Unit
                         }
@@ -460,6 +462,34 @@ public class PagerElement internal constructor(
                 easing = repeatTransition.easing,
             )
         )
+    }
+
+    @Composable
+    private fun renderStackedPagerIndicator(
+        pagerState: PagerState,
+        data: PagerIndicator,
+        interactionSource: MutableInteractionSource,
+    ) {
+        val layoutDirection = LocalLayoutDirection.current
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .scrollable(
+                    state = pagerState,
+                    orientation = Orientation.Horizontal,
+                    enabled = interactionBehavior != NONE,
+                    reverseDirection = ScrollableDefaults.reverseDirection(
+                        layoutDirection,
+                        Orientation.Horizontal,
+                        reverseScrolling = false,
+                    ),
+                    flingBehavior = PagerDefaults.flingBehavior(pagerState),
+                    interactionSource = interactionSource,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            renderHorizontalPagerIndicator(pagerState = pagerState, data = data)
+        }
     }
 
     @Composable

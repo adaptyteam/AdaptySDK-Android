@@ -360,7 +360,9 @@ internal fun renderFlatLayoutScreen(
                     .imePadding()
                     .recordViewportHeight(footerGateGeometry)
                     .recordScrollViewport(LocalScrollViewport.current)
+                    .fillMaxHeight()
                     .verticalScroll(contentScrollState)
+                    .wrapContentHeight(Alignment.Top)
                     .onPlaced { footerGateGeometry.contentColumnPx = it.size.height },
             ) {
                 contentWrapper.content.withActiveAnimations(dispatch) {

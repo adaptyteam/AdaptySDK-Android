@@ -8,6 +8,7 @@ import com.adapty.errors.AdaptyErrorCode
 import com.adapty.internal.data.cache.CacheRepository
 import com.adapty.internal.data.cloud.CloudRepository
 import com.adapty.internal.data.models.DeviceInfo
+import com.adapty.internal.data.models.FlowRequestLocale
 import com.adapty.internal.utils.DeviceInfoResolver
 import com.adapty.internal.utils.FlowMapper
 import com.adapty.internal.utils.INF_PLACEMENT_TIMEOUT_MILLIS
@@ -19,6 +20,7 @@ import com.adapty.models.AdaptyFlow
 import com.adapty.models.AdaptyPlacementFetchPolicy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flattenConcat
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -53,7 +55,8 @@ internal class FlowInteractor(
         loadTimeout: Int,
         customLayoutId: String? = null,
         deviceInfoOverride: DeviceInfo? = null,
-    ): Flow<Map<String, Any>> {
+        resolveRequestLocale: suspend (locales: List<String>, defaultLocale: String?) -> String?,
+    ): Flow<Pair<Map<String, Any>, FlowRequestLocale>> {
         val layoutsConfiguration = flow.layoutsConfiguration ?: return noViewConfigurationError()
         val flowLayout = try {
             layoutsConfiguration.getLayout(deviceInfoOverride ?: deviceInfoResolver.current(), customLayoutId)
@@ -64,20 +67,42 @@ internal class FlowInteractor(
         val layoutId = flowLayout.id
 
         flow.viewConfig?.let { embeddedConfig ->
-            return flowOf(wrapViewConfigIfNeeded(embeddedConfig, versionId))
+            return flowOf(wrapViewConfigIfNeeded(embeddedConfig, versionId) to FlowRequestLocale.Unresolved)
         }
 
+        return flow {
+            val locales = layoutsConfiguration.locales
+            val requestLocale = if (locales != null) {
+                FlowRequestLocale.Resolved(resolveRequestLocale(locales, layoutsConfiguration.defaultLocale))
+            } else {
+                FlowRequestLocale.Unresolved
+            }
+            emitAll(
+                loadViewConfiguration(flow.id, versionId, layoutId, requestLocale, loadTimeout)
+                    .map { rawConfig -> rawConfig to requestLocale }
+            )
+        }
+    }
+
+    private fun loadViewConfiguration(
+        flowId: String,
+        versionId: String,
+        layoutId: String,
+        requestLocale: FlowRequestLocale,
+        loadTimeout: Int,
+    ): Flow<Map<String, Any>> {
+        val locale = requestLocale.value
         val isTestUser = cacheRepository.getProfile()?.isTestUser == true
 
         if (!isTestUser) {
-            getLocalViewConfig(flow.id, versionId, layoutId)?.let { localConfig ->
+            getLocalViewConfig(flowId, versionId, layoutId, requestLocale)?.let { localConfig ->
                 return flowOf(wrapViewConfigIfNeeded(localConfig, versionId))
             }
         }
 
         val baseFlow = authInteractor.runWhenAuthDataSynced(
             call = {
-                flow { emit(cloudRepository.getFlowViewConfigurationFallback(flow.id, versionId, layoutId).data) }
+                flow { emit(cloudRepository.getFlowViewConfigurationFallback(flowId, versionId, layoutId, locale).data) }
             },
         ).flattenConcat()
 
@@ -91,29 +116,34 @@ internal class FlowInteractor(
                     throw e
                 if (e !is TimeoutException && e !is AdaptyError)
                     throw e
-                emit(cloudRepository.getFlowViewConfiguration(flow.id, versionId, layoutId).data)
+                emit(cloudRepository.getFlowViewConfiguration(flowId, versionId, layoutId, locale).data)
             }
             .catch { e ->
                 if (!isTestUser || (e !is TimeoutException && e !is AdaptyError))
                     throw e
-                emit(getLocalViewConfig(flow.id, versionId, layoutId) ?: throw e)
+                emit(getLocalViewConfig(flowId, versionId, layoutId, requestLocale) ?: throw e)
             }
             .map { rawConfig ->
-                cacheRepository.saveFlowViewConfig(flow.id, versionId, layoutId, rawConfig)
+                cacheRepository.saveFlowViewConfig(flowId, versionId, layoutId, locale, rawConfig)
                 wrapViewConfigIfNeeded(rawConfig, versionId)
             }
     }
 
-    private fun noViewConfigurationError(): Flow<Map<String, Any>> = flow {
+    private fun <T> noViewConfigurationError(): Flow<T> = flow {
         throw AdaptyError(
             message = "View configuration has not been found for the requested flow",
             adaptyErrorCode = AdaptyErrorCode.WRONG_PARAMETER,
         )
     }
 
-    private fun getLocalViewConfig(flowId: String, versionId: String, layoutId: String?): Map<String, Any>? =
-        cacheRepository.getFlowViewConfig(flowId, versionId, layoutId)
-            ?: layoutId?.let { cacheRepository.getFlowViewConfigFallback(it) }
+    private fun getLocalViewConfig(
+        flowId: String,
+        versionId: String,
+        layoutId: String,
+        requestLocale: FlowRequestLocale,
+    ): Map<String, Any>? =
+        cacheRepository.getFlowViewConfig(flowId, versionId, layoutId, requestLocale)
+            ?: cacheRepository.getFlowViewConfigFallback(layoutId)
 
     private fun wrapViewConfigIfNeeded(
         rawConfig: Map<String, Any>,

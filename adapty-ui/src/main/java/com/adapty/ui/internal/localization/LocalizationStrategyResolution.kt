@@ -20,6 +20,7 @@ internal suspend fun AdaptyUiLocalizationStrategy.resolve(
         ?.takeIf(source::contains)
         ?.let { return it }
     return resolver.resolve(preferredLocales, source, isLegacyFormat)
+        ?: source.globalDefault
 }
 
 private val AdaptyUiLocalizationSource.hasChoice: Boolean
@@ -27,6 +28,11 @@ private val AdaptyUiLocalizationSource.hasChoice: Boolean
 
 private fun AdaptyUiLocalizationSource.contains(locale: String): Boolean =
     locale in locales || locale == defaultLocale
+
+private const val GLOBAL_DEFAULT_LOCALE = "en"
+
+private val AdaptyUiLocalizationSource.globalDefault: String?
+    get() = GLOBAL_DEFAULT_LOCALE.takeIf(::contains)
 
 internal fun AdaptyUiLocalizationResolver.resolve(
     preferredLocales: List<String>,

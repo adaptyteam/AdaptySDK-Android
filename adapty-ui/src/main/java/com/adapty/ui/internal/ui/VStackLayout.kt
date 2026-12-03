@@ -266,7 +266,7 @@ internal class VStackMeasurePolicy(
                         }
                         VStackCellKind.FILL_HEIGHT -> {
                             minHeights[i] = if (cell.minFromContent) FillCellMinHeightQuery.minIntrinsicHeight(measurable, intrinsicWidth) else 0
-                            flexibility[i] = Long.MAX_VALUE
+                            flexibility[i] = Long.MAX_VALUE - minHeights[i]
                         }
                         VStackCellKind.SPACER, VStackCellKind.GREEDY_ROOT -> {
                             minHeights[i] = 0

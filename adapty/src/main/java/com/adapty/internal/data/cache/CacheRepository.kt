@@ -444,9 +444,10 @@ internal class CacheRepository(
         }
     }
 
-    fun getFlowViewConfig(flowId: String, versionId: String, layoutId: String?): Map<String, Any>? {
+    fun getFlowViewConfig(flowId: String, versionId: String, layoutId: String?, requestLocale: FlowRequestLocale): Map<String, Any>? {
         val key = getFlowViewConfigFileKey(flowId, layoutId)
-        val (json, _) = fileCache.read(key) ?: return null
+        val (json, meta) = fileCache.read(key) ?: return null
+        if (!requestLocale.acceptsCached(meta.locale)) return null
         val viewConfig = try {
             responseGson.fromJson(json, FlowViewConfig::class.java)
         } catch (e: Exception) {
@@ -458,11 +459,11 @@ internal class CacheRepository(
         }?.config
     }
 
-    fun saveFlowViewConfig(flowId: String, versionId: String, layoutId: String?, config: Map<String, Any>) {
+    fun saveFlowViewConfig(flowId: String, versionId: String, layoutId: String?, locale: String?, config: Map<String, Any>) {
         fileCache.write(
             getFlowViewConfigFileKey(flowId, layoutId),
             flowViewConfigGson.toJson(FlowViewConfig(versionId, layoutId, config)),
-            null,
+            locale,
             null,
             0L,
         )

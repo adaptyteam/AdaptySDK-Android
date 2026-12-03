@@ -12,6 +12,7 @@ import com.adapty.ui.internal.utils.LOG_PREFIX
 import com.adapty.ui.internal.utils.LOG_PREFIX_ERROR
 import com.adapty.ui.internal.utils.log
 import com.adapty.utils.AdaptyLogLevel.Companion.ERROR
+import com.adapty.utils.AdaptyLogLevel.Companion.INFO
 import com.adapty.utils.AdaptyLogLevel.Companion.VERBOSE
 import com.adapty.utils.AdaptyLogLevel.Companion.WARN
 import com.google.gson.Gson
@@ -20,6 +21,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal class JSStateMachine(
@@ -32,6 +35,8 @@ internal class JSStateMachine(
     private val initialized = CompletableDeferred<Unit>()
     @Volatile private var freshlyInitialized = false
     @Volatile private var closed = false
+    @Volatile private var startFailure: Throwable? = null
+    private val restartLock = Mutex()
 
     var onEngineStateLost: (() -> Unit)? = null
 
@@ -51,52 +56,87 @@ internal class JSStateMachine(
 
     private suspend fun initialize() {
         try {
-            val androidx = JSEngineAndroidx(context, jsActionBridge, gson)
-            jsEngine = try {
-                androidx.initialize()
-                androidx.also { js ->
-                    js.onStateLost = {
-                        log(WARN) { "$LOG_PREFIX JS isolate lost its state — re-setting up bridge functions" }
-                        onEngineStateLost?.invoke()
-                        setupBridgeFunctions()
-                    }
-                }
-            } catch (e: Throwable) {
-                log(WARN) { "$LOG_PREFIX JSEngineAndroidx unavailable, falling back to JSEngineWebView: ${e.localizedMessage}" }
-                reportWebViewFallback(e)
-                try { androidx.close() } catch (_: Throwable) {}
-                JSEngineWebView(context, jsActionBridge, gson).also { js ->
-                    js.onRendererGone = {
-                        log(WARN) { "$LOG_PREFIX WebView renderer died — re-setting up bridge functions" }
-                        onEngineStateLost?.invoke()
-                        setupBridgeFunctions()
-                    }
-                    js.initialize()
-                }
-            }
-
-            setupBridgeFunctions()
-            freshlyInitialized = true
-            if (closed) close()
+            startEngine()
         } catch (e: Throwable) {
             log(ERROR) { "$LOG_PREFIX_ERROR JS engine initialization failed; scripting disabled: ${e.localizedMessage}" }
+            startFailure = e
         } finally {
             initialized.complete(Unit)
+        }
+    }
+
+    private suspend fun startEngine() {
+        val androidx = JSEngineAndroidx(context, jsActionBridge, gson)
+        jsEngine = try {
+            androidx.initialize()
+            androidx.also { js ->
+                js.onStateLost = {
+                    log(WARN) { "$LOG_PREFIX JS isolate lost its state — re-setting up bridge functions" }
+                    onEngineStateLost?.invoke()
+                    setupBridgeFunctions()
+                }
+            }
+        } catch (e: Throwable) {
+            log(WARN) { "$LOG_PREFIX JSEngineAndroidx unavailable, falling back to JSEngineWebView: ${e.localizedMessage}" }
+            reportWebViewFallback(e)
+            try { androidx.close() } catch (_: Throwable) {}
+            JSEngineWebView(context, jsActionBridge, gson).also { js ->
+                js.onPageLost = { onEngineStateLost?.invoke() }
+                js.onRendererGone = {
+                    log(WARN) { "$LOG_PREFIX WebView renderer died — re-setting up bridge functions" }
+                    setupBridgeFunctions()
+                }
+                js.initialize()
+            }
+        }
+
+        freshlyInitialized = setupBridgeFunctions()
+        if (closed) close()
+    }
+
+    private suspend fun restartEngine() {
+        restartLock.withLock {
+            if (closed) return
+            val previous = startFailure ?: return
+            log(INFO) { "$LOG_PREFIX Starting the JS engine again after a failed start: ${previous.localizedMessage}" }
+            try {
+                startEngine()
+                startFailure = null
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                startFailure = e
+            }
+        }
+        startFailure?.let { cause ->
+            val message = "JS engine failed to start: ${cause.message ?: cause}"
+            log(ERROR) { "$LOG_PREFIX_ERROR $message" }
+            jsActionBridge.onJsError(message)
+            throw IllegalStateException(message, cause)
         }
     }
 
     suspend fun reset() {
         jsActionBridge.reset()
         initialized.await()
+        if (startFailure != null) restartEngine()
         if (freshlyInitialized) {
             freshlyInitialized = false
             return
         }
+        val js = jsEngine
         try {
-            jsEngine?.reset()
-            setupBridgeFunctions()
+            js?.reset()
+            loadBridgeScript()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             log(ERROR) { "$LOG_PREFIX_ERROR Error resetting JS engine: ${e.localizedMessage}" }
+            if (js is JSEngineWebView) {
+                if (e !is BootstrapSupersededException) jsActionBridge.onJsError(e.message ?: e.toString())
+                throw e
+            }
         }
     }
 
@@ -110,6 +150,7 @@ internal class JSStateMachine(
             if (!isSandboxDead(e)) {
                 jsActionBridge.onJsError(e.message ?: e.toString())
             }
+            if (e is WebViewEngineException) throw e
         }
     }
 
@@ -123,7 +164,16 @@ internal class JSStateMachine(
     private fun jsErrorMessage(result: Any?): String? =
         (result as? Map<*, *>)?.get(JS_ERROR_KEY) as? String
 
-    private suspend fun setupBridgeFunctions() {
+    private suspend fun setupBridgeFunctions(): Boolean =
+        try {
+            loadBridgeScript()
+            true
+        } catch (e: Exception) {
+            log(ERROR) { "$LOG_PREFIX_ERROR Error loading bridge script: ${e.localizedMessage}" }
+            false
+        }
+
+    private suspend fun loadBridgeScript() {
         val bridgeScript = """
             function log(message) {
                 const rpc = { method: 'logMessageFromJS', params: [message, 'DEBUG'] };
@@ -356,11 +406,7 @@ internal class JSStateMachine(
             })();
         """.trimIndent()
 
-        try {
-            jsEngine?.loadScript(bridgeScript)
-        } catch (e: Exception) {
-            log(ERROR) { "$LOG_PREFIX_ERROR Error loading bridge script: ${e.localizedMessage}" }
-        }
+        jsEngine?.loadScript(bridgeScript)
     }
 
     suspend fun executeAction(funcPath: List<PathComponent>, params: Map<String, Any?>) {
@@ -434,6 +480,10 @@ internal class JSStateMachine(
             jsEngine.loadScript(script)
         } catch (e: Exception) {
             log(ERROR) { "$LOG_PREFIX_ERROR Error injecting SDK globals: ${e.localizedMessage}" }
+            if (e is WebViewEngineException) {
+                jsActionBridge.onJsError(e.message ?: e.toString())
+                throw e
+            }
         }
     }
 

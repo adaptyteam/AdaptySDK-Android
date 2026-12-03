@@ -57,7 +57,7 @@ public class AdaptyUiLocalizationResolver private constructor(
  */
 public fun interface AdaptyUiCustomLocalizationResolver {
     /**
-     * Called on the main thread once the flow configuration is loaded.
+     * Called on the main thread while the flow configuration is created.
      *
      * Call [callback] exactly once, from any thread: with an identifier from
      * [AdaptyUiLocalizationSource.locales] to use that localization, or with `null` to let the

@@ -12,6 +12,7 @@ import com.adapty.errors.AdaptyError
 import com.adapty.errors.AdaptyErrorCode
 import com.adapty.internal.AdaptyInternal
 import com.adapty.internal.data.models.DeviceInfo
+import com.adapty.internal.data.models.FlowRequestLocale
 import com.adapty.internal.di.Dependencies
 import com.adapty.internal.di.Dependencies.inject
 import com.adapty.internal.utils.DEFAULT_PLACEMENT_LOCALE
@@ -262,7 +263,8 @@ public object Adapty {
         loadTimeout: TimeInterval,
         customLayoutId: String?,
         deviceInfoOverride: DeviceInfo?,
-        transform: suspend (Map<String, Any>) -> T,
+        resolveRequestLocale: suspend (locales: List<String>, defaultLocale: String?) -> String?,
+        transform: suspend (Map<String, Any>, FlowRequestLocale) -> T,
         callback: ResultCallback<T>,
     ) {
         if (!isActivated) {
@@ -270,7 +272,7 @@ public object Adapty {
             callback.onResult(AdaptyResult.Error(notInitializedError))
             return
         }
-        adaptyInternal.getFlowViewConfiguration(flow, loadTimeout, customLayoutId, deviceInfoOverride, transform, callback)
+        adaptyInternal.getFlowViewConfiguration(flow, loadTimeout, customLayoutId, deviceInfoOverride, resolveRequestLocale, transform, callback)
     }
 
     /**

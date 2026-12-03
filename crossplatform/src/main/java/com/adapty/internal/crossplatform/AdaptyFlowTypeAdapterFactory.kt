@@ -18,6 +18,8 @@ internal class AdaptyFlowTypeAdapterFactory :
         const val UI_SCHEMA = "ui_schema"
         const val LAYOUTS = "layouts"
         const val GRIDS = "grids"
+        const val LOCALES = "locales"
+        const val DEFAULT_LOCALE = "default_locale"
         const val PLATFORMS = "platforms"
         const val DEVICES = "devices"
         const val H_BREAKPOINTS = "h_breakpoints"
@@ -51,6 +53,7 @@ internal class AdaptyFlowTypeAdapterFactory :
                     addProperty(VERSION_ID, versionId)
                     uiSchema.get(LAYOUTS)?.let { add(LAYOUTS, it) }
                     uiSchema.get(GRIDS)?.let { add(GRIDS, it) }
+                    copyLocalization(from = uiSchema, to = this)
                 })
             }
         }
@@ -84,10 +87,17 @@ internal class AdaptyFlowTypeAdapterFactory :
                     }
                     uiSchema.add(GRIDS, grids)
                 }
+                copyLocalization(from = config, to = uiSchema)
                 jsonObject.add(UI_SCHEMA, uiSchema)
             }
 
         elementAdapter.write(out, jsonObject)
+    }
+
+    private fun copyLocalization(from: JsonObject, to: JsonObject) {
+        val locales = from.get(LOCALES)?.takeIf(JsonElement::isJsonArray) ?: return
+        to.add(LOCALES, locales)
+        from.get(DEFAULT_LOCALE)?.takeIf(JsonElement::isJsonPrimitive)?.let { to.add(DEFAULT_LOCALE, it) }
     }
 
     private fun readTriState(grid: JsonObject, key: String) {

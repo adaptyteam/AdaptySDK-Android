@@ -14,6 +14,7 @@ import com.adapty.errors.AdaptyErrorCode.NO_PURCHASES_TO_RESTORE
 import com.adapty.errors.AdaptyErrorCode.WRONG_PARAMETER
 import com.adapty.internal.data.cloud.AnalyticsTracker
 import com.adapty.internal.data.models.DeviceInfo
+import com.adapty.internal.data.models.FlowRequestLocale
 import com.adapty.internal.data.models.AnalyticsEvent.SDKMethodRequestData
 import com.adapty.internal.data.models.AnalyticsEvent.SDKMethodResponseData
 import com.adapty.internal.data.models.StoreMessagesOutcome
@@ -430,7 +431,8 @@ internal class AdaptyInternal(
         loadTimeout: TimeInterval,
         customLayoutId: String?,
         deviceInfoOverride: DeviceInfo?,
-        transform: suspend (Map<String, Any>) -> T,
+        resolveRequestLocale: suspend (locales: List<String>, defaultLocale: String?) -> String?,
+        transform: suspend (Map<String, Any>, FlowRequestLocale) -> T,
         callback: ResultCallback<T>,
     ) {
         val requestEvent = SDKMethodRequestData.create("get_flow_builder")
@@ -450,10 +452,10 @@ internal class AdaptyInternal(
         }
         execute {
             flowInteractor
-                .getViewConfiguration(flow, loadTimeout.coerceAtLeast(MIN_PLACEMENT_TIMEOUT).toMillis(), customLayoutId, deviceInfoOverride)
-                .map { rawConfig ->
+                .getViewConfiguration(flow, loadTimeout.coerceAtLeast(MIN_PLACEMENT_TIMEOUT).toMillis(), customLayoutId, deviceInfoOverride, resolveRequestLocale)
+                .map { (rawConfig, requestLocale) ->
                     adaptyUiAccessor.preloadMedia(rawConfig)
-                    transform(rawConfig)
+                    transform(rawConfig, requestLocale)
                 }
                 .onSingleResult { result ->
                     analyticsTracker.trackSystemEvent(

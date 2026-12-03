@@ -16,6 +16,7 @@ import com.adapty.internal.domain.models.IdentityParams
 import com.adapty.internal.utils.DEFAULT_PLACEMENT_LOCALE
 import com.adapty.internal.utils.ID
 import com.adapty.internal.utils.MetaInfoRetriever
+import com.adapty.internal.utils.base64UrlEncoded
 import com.adapty.internal.utils.PayloadProvider
 import com.adapty.internal.utils.VERSION_NAME
 import com.adapty.internal.utils.extractLanguageCode
@@ -350,11 +351,12 @@ internal class MainRequestFactory(
             }
         }
 
-    fun getFlowViewConfigurationRequest(flowId: String, versionId: String, layoutId: String? = null) = buildRequest(GET) {
+    fun getFlowViewConfigurationRequest(flowId: String, versionId: String, layoutId: String? = null, locale: String? = null) = buildRequest(GET) {
         val builderVersion = metaInfoRetriever.builderVersion
         val layoutSegment = layoutId?.let { "layout/$it/" }.orEmpty()
-        endPoint = "$inappsPrefix/$apiKeyPrefix/flow/$flowId/version/$versionId/${layoutSegment}config/${cacheRepository.getDisableCacheQueryParamOrEmpty()}"
-        endpointTemplate = "$inappsPrefix/$apiKeyPrefix/flow/flowId/version/versionId/${if (layoutId != null) "layout/layoutId/" else ""}config/"
+        val localeSegment = locale?.let { "${it.base64UrlEncoded()}/" }.orEmpty()
+        endPoint = "$inappsPrefix/$apiKeyPrefix/flow/$flowId/version/$versionId/$layoutSegment${localeSegment}config/${cacheRepository.getDisableCacheQueryParamOrEmpty()}"
+        endpointTemplate = "$inappsPrefix/$apiKeyPrefix/flow/flowId/version/versionId/${if (layoutId != null) "layout/layoutId/" else ""}${if (locale != null) "locale/" else ""}config/"
         headers += listOfNotNull(
             Request.Header("adapty-builder-version", builderVersion),
             metaInfoRetriever.builderSchemaVersion?.let { schemaVersion ->
@@ -505,10 +507,11 @@ internal class AuxRequestFactory(
         systemLog = BackendAPIRequestData.GetFallbackFlow.create(apiKeyPrefix, id, variationId)
     }
 
-    fun getFlowViewConfigurationFallbackRequest(flowId: String, versionId: String, layoutId: String? = null) = buildRequest(serverCluster.fallbackBaseUrl, GET) {
+    fun getFlowViewConfigurationFallbackRequest(flowId: String, versionId: String, layoutId: String? = null, locale: String? = null) = buildRequest(serverCluster.fallbackBaseUrl, GET) {
         val builderVersion = metaInfoRetriever.builderVersion
         val layoutSegment = layoutId?.let { "layout/$it/" }.orEmpty()
-        endPoint = "$inappsPrefix/$apiKeyPrefix/flow/$flowId/version/$versionId/$layoutSegment$builderVersion/config.json${cacheRepository.getDisableCacheQueryParamOrEmpty()}"
+        val localeSegment = locale?.let { "${it.base64UrlEncoded()}/" }.orEmpty()
+        endPoint = "$inappsPrefix/$apiKeyPrefix/flow/$flowId/version/$versionId/$layoutSegment$localeSegment$builderVersion/config.json${cacheRepository.getDisableCacheQueryParamOrEmpty()}"
         systemLog = BackendAPIRequestData.GetFallbackFlowBuilder.create(flowId, versionId)
     }
 

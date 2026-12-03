@@ -15,6 +15,8 @@ internal class LayoutsConfiguration(
     val versionId: String,
     val layouts: List<LayoutDto>,
     val grids: List<GridDto>,
+    val locales: List<String>?,
+    val defaultLocale: String?,
 ) {
 
     fun getLayout(deviceInfo: DeviceInfo, customId: String?): FlowLayout? {
@@ -56,7 +58,13 @@ internal class LayoutsConfiguration(
 
         fun from(versionId: String?, uiSchema: UiSchemaDto?): LayoutsConfiguration? {
             if (versionId == null || uiSchema == null) return null
-            return LayoutsConfiguration(versionId, uiSchema.layouts, uiSchema.grids)
+            return LayoutsConfiguration(
+                versionId = versionId,
+                layouts = uiSchema.layouts,
+                grids = uiSchema.grids,
+                locales = uiSchema.locales,
+                defaultLocale = uiSchema.defaultLocale.takeIf { uiSchema.locales != null },
+            )
         }
     }
 }
