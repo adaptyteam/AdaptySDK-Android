@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.adapty.internal.utils.InternalAdaptyApi
 import com.adapty.ui.internal.script.get
+import com.adapty.ui.internal.script.toJsBoolean
+import com.adapty.ui.internal.script.toJsStringValue
 import com.adapty.ui.internal.text.ComposeTextAttrs
 import com.adapty.ui.internal.text.StringId
 import com.adapty.ui.internal.text.toPlainString
@@ -197,7 +199,7 @@ public class TextFieldElement internal constructor(
         val state = resolveState()
         val screen = LocalScreenInstance.current
         val isEnabled = LocalUiEnabled.current
-        val currentText = (state[value] as? String) ?: ""
+        val currentText = state[value].toJsStringValue() ?: ""
 
         var fieldValue by remember { mutableStateOf(TextFieldValue(currentText)) }
         val pendingTexts = remember { ArrayDeque<String>() }
@@ -239,8 +241,7 @@ public class TextFieldElement internal constructor(
         }
 
         val isValid = validation?.let { binding ->
-            val result = state[binding]
-            result as? Boolean ?: true
+            state[binding].toJsBoolean() ?: true
         } ?: true
 
         val effectiveAttributes = if (!isValid && invalidAttributes != null) invalidAttributes else attributes

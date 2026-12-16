@@ -38,13 +38,13 @@ internal class WebPaywallUrlCreator(
         variationId: String,
         product: AdaptyPaywallProduct?,
     ): Uri {
-        return runCatching { Uri.parse(webPurchaseUrl) }
-            .getOrElse {
-                throw AdaptyError(
-                    message = "Web purchase URL is invalid",
-                    adaptyErrorCode = AdaptyErrorCode.WRONG_PARAMETER
-                )
-            }
+        if (!isValidWebPurchaseUrl(webPurchaseUrl)) {
+            throw AdaptyError(
+                message = "Failed decoding web paywall url: $webPurchaseUrl",
+                adaptyErrorCode = AdaptyErrorCode.DECODING_FAILED
+            )
+        }
+        return Uri.parse(webPurchaseUrl)
             .buildUpon()
             .apply {
                 appendQueryParameter("adapty_profile_id", cacheRepository.getProfileId())
@@ -76,3 +76,26 @@ internal class WebPaywallUrlCreator(
             .build()
     }
 }
+
+internal fun isValidWebPurchaseUrl(url: String): Boolean {
+    val schemeEnd = url.indexOf(':')
+    if (schemeEnd <= 0) return false
+    val scheme = url.substring(0, schemeEnd)
+    if (!URL_SCHEME_REGEX.matches(scheme)) return false
+
+    if (!scheme.equals("http", ignoreCase = true) && !scheme.equals("https", ignoreCase = true)) {
+        return true
+    }
+    val rest = url.substring(schemeEnd + 1)
+    if (!rest.startsWith("//")) return false
+    val authority = rest.substring(2).takeWhile { it != '/' && it != '?' && it != '#' }
+    val hostAndPort = authority.substringAfterLast('@')
+    val host = if (hostAndPort.startsWith('[')) {
+        hostAndPort.substring(1).substringBefore(']', missingDelimiterValue = "")
+    } else {
+        hostAndPort.substringBefore(':')
+    }
+    return host.isNotEmpty() && host.none { it.isWhitespace() }
+}
+
+private val URL_SCHEME_REGEX = Regex("[A-Za-z][A-Za-z0-9+.-]*")

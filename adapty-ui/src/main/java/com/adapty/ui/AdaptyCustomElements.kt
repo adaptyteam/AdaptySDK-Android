@@ -16,9 +16,12 @@ import androidx.compose.ui.text.AnnotatedString
 import com.adapty.internal.utils.InternalAdaptyApi
 import com.adapty.ui.internal.script.StateAccessor
 import com.adapty.ui.internal.script.get
+import com.adapty.ui.internal.script.toJsBoolean
 import com.adapty.ui.internal.script.toJsFloat
-import com.adapty.ui.internal.script.toJsInt
+import com.adapty.ui.internal.script.toJsInt32
 import com.adapty.ui.internal.script.toJsLong
+import com.adapty.ui.internal.script.toJsNumber
+import com.adapty.ui.internal.script.toJsStringValue
 import com.adapty.ui.internal.store.Effect
 import com.adapty.ui.internal.store.Message
 import com.adapty.ui.internal.ui.NavigationEntry
@@ -32,7 +35,6 @@ import com.adapty.ui.internal.ui.element.TextElement
 import com.adapty.ui.internal.utils.LOG_PREFIX
 import com.adapty.ui.internal.utils.log
 import com.adapty.ui.internal.utils.normalizeJsonNumbers
-import com.adapty.ui.internal.utils.toBindingString
 import com.adapty.utils.AdaptyLogLevel.Companion.ERROR
 import com.adapty.utils.AdaptyLogLevel.Companion.WARN
 import com.google.gson.Gson
@@ -332,16 +334,12 @@ public class AdaptyCustomElementContext internal constructor(
         fun isJsonScalar(value: Any?) = value is Boolean || value is Number || value is String
 
         fun Any?.convertTo(type: KClass<*>): Any? = when (type) {
-            Boolean::class -> this as? Boolean
-            Int::class -> toJsInt()
+            Boolean::class -> toJsBoolean()
+            Int::class -> toJsInt32()
             Long::class -> toJsLong()
             Float::class -> toJsFloat()
-            Double::class -> when (this) {
-                is Number -> toDouble()
-                is Boolean -> if (this) 1.0 else 0.0
-                else -> null
-            }
-            String::class -> this?.toBindingString()
+            Double::class -> toJsNumber()
+            String::class -> toJsStringValue()
             else -> null
         }
     }

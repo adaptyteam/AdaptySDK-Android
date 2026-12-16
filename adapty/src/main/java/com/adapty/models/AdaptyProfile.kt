@@ -14,6 +14,8 @@ import com.adapty.utils.ImmutableMap
  * information about consumables.
  * @property[profileId] An identifier of a user in Adapty.
  * @property[subscriptions] The keys are product ids from a store. The values are information about subscriptions.
+ * @property[virtualCurrencies] The keys are virtual currency identifiers configured by you in Adapty Dashboard.
+ * The values are the balances of the profile in these currencies. Empty if the profile has no balances.
  */
 public class AdaptyProfile internal constructor(
     public val profileId: String,
@@ -23,6 +25,7 @@ public class AdaptyProfile internal constructor(
     public val nonSubscriptions: ImmutableMap<String, ImmutableList<NonSubscription>>,
     public val customAttributes: ImmutableMap<String, Any>,
     public val appliedExternalAttributionProviders: ImmutableList<AdaptyExternalAttributionProvider>,
+    public val virtualCurrencies: ImmutableMap<String, AdaptyVirtualCurrencyBalance>,
     private val isTestUser: Boolean,
 ) {
     override fun equals(other: Any?): Boolean {
@@ -38,6 +41,7 @@ public class AdaptyProfile internal constructor(
         if (nonSubscriptions != other.nonSubscriptions) return false
         if (customAttributes != other.customAttributes) return false
         if (appliedExternalAttributionProviders != other.appliedExternalAttributionProviders) return false
+        if (virtualCurrencies != other.virtualCurrencies) return false
 
         return true
     }
@@ -50,11 +54,12 @@ public class AdaptyProfile internal constructor(
         result = 31 * result + nonSubscriptions.hashCode()
         result = 31 * result + customAttributes.hashCode()
         result = 31 * result + appliedExternalAttributionProviders.hashCode()
+        result = 31 * result + virtualCurrencies.hashCode()
         return result
     }
 
     override fun toString(): String {
-        return "AdaptyProfile(profileId=$profileId, customerUserId=$customerUserId, accessLevels=$accessLevels, subscriptions=$subscriptions, nonSubscriptions=$nonSubscriptions, customAttributes=$customAttributes, appliedExternalAttributionProviders=$appliedExternalAttributionProviders)"
+        return "AdaptyProfile(profileId=$profileId, customerUserId=$customerUserId, accessLevels=$accessLevels, subscriptions=$subscriptions, nonSubscriptions=$nonSubscriptions, customAttributes=$customAttributes, appliedExternalAttributionProviders=$appliedExternalAttributionProviders, virtualCurrencies=$virtualCurrencies)"
     }
 
     /**

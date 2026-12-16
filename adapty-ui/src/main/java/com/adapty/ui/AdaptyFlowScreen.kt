@@ -22,6 +22,8 @@ import com.adapty.ui.internal.utils.ProductLoadingFailureCallback
 import com.adapty.ui.internal.utils.getActivityOrNull
 import com.adapty.ui.internal.utils.getCurrentLocale
 import com.adapty.ui.internal.utils.initializeFlowStateAsync
+import com.adapty.ui.internal.utils.pinOnScreen
+import com.adapty.ui.internal.utils.unpinFromScreen
 import com.adapty.ui.internal.utils.withAdaptyUIActivated
 import com.adapty.ui.listeners.AdaptyFlowDefaultEventListener
 import com.adapty.ui.listeners.AdaptyFlowEventListener
@@ -88,6 +90,7 @@ public fun AdaptyFlowScreen(
         val stateHandlers = withAdaptyUIActivated {
             Dependencies.injectInternal<FlowStateHandlers>()
         }
+        flowConfiguration.pinOnScreen()
         fun pushData() {
             viewModel.setNewData(
                 UserArgs.create(
@@ -122,7 +125,7 @@ public fun AdaptyFlowScreen(
             if (stateHandler.stateOwner !== flowConfiguration) {
                 viewModel.dataState.value = null
             }
-            val sdkEnvJson = SDKGlobals.buildSDKEnvJson(vmArgs.metaInfoRetriever, context, flowConfiguration.mode, flowConfiguration.locale, flowConfiguration.localizationId, flowConfiguration.isRtl)
+            val sdkEnvJson = SDKGlobals.buildSDKEnvJson(vmArgs.metaInfoRetriever, context, flowConfiguration.mode, flowConfiguration.formatLocale, flowConfiguration.locale, flowConfiguration.isRightToLeft)
             val mode = flowConfiguration.mode
             val sdkProductsJson = if (mode is FlowMode.Live)
                 SDKGlobals.buildStaticSDKProductsJson(mode.flow)
@@ -133,6 +136,7 @@ public fun AdaptyFlowScreen(
             }
         }
         onDispose {
+            flowConfiguration.unpinFromScreen()
             if (context.getActivityOrNull()?.isChangingConfigurations == true) {
                 viewModel.configChangeHandoffPending = true
             }

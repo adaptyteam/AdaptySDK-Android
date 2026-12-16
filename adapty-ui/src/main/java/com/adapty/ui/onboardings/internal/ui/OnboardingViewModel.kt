@@ -11,6 +11,7 @@ import com.adapty.ui.onboardings.errors.AdaptyOnboardingError
 import com.adapty.ui.onboardings.events.AdaptyOnboardingAnalyticsEvent
 import com.adapty.ui.onboardings.internal.serialization.OnboardingCommonDeserializer
 import com.adapty.ui.onboardings.internal.util.OneOf
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -25,22 +26,22 @@ internal class OnboardingViewModel(
     private val sessionCounter = AtomicLong(0)
     private var currentSessionId: Long = sessionCounter.incrementAndGet()
 
-    private val _actions = MutableSharedFlow<SessionedEmission<AdaptyOnboardingAction>>(extraBufferCapacity = 1)
+    private val _actions = MutableSharedFlow<SessionedEmission<AdaptyOnboardingAction>>(extraBufferCapacity = Channel.UNLIMITED)
     val actions: Flow<AdaptyOnboardingAction> = _actions.asSharedFlow()
         .filter { it.sessionId == currentSessionId }
         .map { it.value }
 
-    private val _analytics = MutableSharedFlow<SessionedEmission<AdaptyOnboardingAnalyticsEvent>>(extraBufferCapacity = 1)
+    private val _analytics = MutableSharedFlow<SessionedEmission<AdaptyOnboardingAnalyticsEvent>>(extraBufferCapacity = Channel.UNLIMITED)
     val analytics: Flow<AdaptyOnboardingAnalyticsEvent> = _analytics.asSharedFlow()
         .filter { it.sessionId == currentSessionId }
         .map { it.value }
 
-    private val _errors = MutableSharedFlow<SessionedEmission<AdaptyOnboardingError>>(extraBufferCapacity = 1)
+    private val _errors = MutableSharedFlow<SessionedEmission<AdaptyOnboardingError>>(extraBufferCapacity = Channel.UNLIMITED)
     val errors: Flow<AdaptyOnboardingError> = _errors.asSharedFlow()
         .filter { it.sessionId == currentSessionId }
         .map { it.value }
 
-    private val _onboardingLoaded = MutableSharedFlow<SessionedEmission<AdaptyOnboardingLoadedAction>>(extraBufferCapacity = 1)
+    private val _onboardingLoaded = MutableSharedFlow<SessionedEmission<AdaptyOnboardingLoadedAction>>(extraBufferCapacity = Channel.UNLIMITED)
     val onboardingLoaded: Flow<AdaptyOnboardingLoadedAction> = _onboardingLoaded.asSharedFlow()
         .filter { it.sessionId == currentSessionId }
         .map { it.value }

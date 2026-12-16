@@ -18,40 +18,41 @@ import com.adapty.utils.AdaptyLogLevel.Companion.WARN
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
 internal class BrowserLauncher {
 
-    fun openUrl(context: Context, url: Uri, presentation: AdaptyWebPresentation) {
+    fun openUrl(context: Context, url: Uri, presentation: AdaptyWebPresentation): Boolean =
         when (presentation) {
             is AdaptyWebPresentation.InAppBrowser -> openInAppBrowser(context, url)
             is AdaptyWebPresentation.ExternalBrowser -> openExternalBrowser(context, url)
         }
-    }
 
-    private fun openInAppBrowser(context: Context, url: Uri) {
+    private fun openInAppBrowser(context: Context, url: Uri): Boolean {
         try {
             val packageName = getCustomTabsPackage(context, url)
             if (packageName == null) {
                 Logger.log(WARN) { "No Custom Tabs browser found, falling back to external browser" }
-                openExternalBrowser(context, url)
-                return
+                return openExternalBrowser(context, url)
             }
             val customTabsIntent = CustomTabsIntent.Builder().build()
             customTabsIntent.intent.setPackage(packageName)
             customTabsIntent.launchUrl(context, url)
+            return true
         } catch (e: Throwable) {
             Logger.log(WARN) { "In-app browser failed, falling back to external browser: ${e.message}" }
-            openExternalBrowser(context, url)
+            return openExternalBrowser(context, url)
         }
     }
 
-    private fun openExternalBrowser(context: Context, url: Uri) {
+    private fun openExternalBrowser(context: Context, url: Uri): Boolean {
         val intent = createBrowsableIntent(url)
         if (context !is Activity) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         getBrowserPackage(context, url)?.let { intent.setPackage(it) }
-        try {
+        return try {
             context.startActivity(intent)
+            true
         } catch (e: Throwable) {
             Logger.log(ERROR) { "Couldn't find an app that can process this url" }
+            false
         }
     }
 

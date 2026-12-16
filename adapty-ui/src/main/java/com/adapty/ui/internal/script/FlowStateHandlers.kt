@@ -7,6 +7,8 @@ import com.adapty.internal.utils.InternalAdaptyApi
 import com.adapty.ui.AdaptyUI
 import com.adapty.ui.internal.utils.LOG_PREFIX
 import com.adapty.ui.internal.utils.adoptFlowStateForConfigChange
+import com.adapty.ui.internal.utils.catchUpVirtualCurrencies
+import com.adapty.ui.internal.utils.injectVirtualCurrencies
 import com.adapty.ui.internal.utils.initializeFlowState
 import com.adapty.ui.internal.utils.log
 import com.adapty.ui.internal.utils.sendProductsLoaded
@@ -35,6 +37,10 @@ internal sealed class FlowStateHandlers {
         return runningStateOf(config)
     }
 
+    abstract fun runningOwners(): List<AdaptyUI.FlowConfiguration>
+
+    open val startsAtConfiguration: Boolean get() = false
+
     abstract fun release(config: AdaptyUI.FlowConfiguration)
 
     abstract fun adopt(previous: AdaptyUI.FlowConfiguration, next: AdaptyUI.FlowConfiguration)
@@ -51,6 +57,9 @@ internal sealed class FlowStateHandlers {
 
         override fun runningStateOf(config: AdaptyUI.FlowConfiguration): StateHandler? =
             handler.takeIf { it.stateOwner === config }
+
+        override fun runningOwners(): List<AdaptyUI.FlowConfiguration> =
+            listOfNotNull(handler.stateOwner as? AdaptyUI.FlowConfiguration)
 
         override fun release(config: AdaptyUI.FlowConfiguration) {
             if (handler.stateOwner === config) handler.stateOwner = null
@@ -91,9 +100,16 @@ internal sealed class FlowStateHandlers {
                     owner.runtimeState.isolateStateHandler = handler
                 }
 
+                override fun isPinned(owner: AdaptyUI.FlowConfiguration) =
+                    owner.runtimeState.onScreenPins.get() > 0
+
                 override fun onEvicted(owner: AdaptyUI.FlowConfiguration) {
                     owner.runtimeState.clear()
-                    log(VERBOSE) { "$LOG_PREFIX FlowStateHandlers: evicted the isolate of ${owner.id} (cap $maxLive)" }
+                    if (owner.runtimeState.presented) {
+                        log(VERBOSE) { "$LOG_PREFIX FlowStateHandlers: evicted the isolate of ${owner.id} (cap $maxLive)" }
+                    } else {
+                        log(WARN) { "$LOG_PREFIX FlowStateHandlers: evicted the isolate of ${owner.id} before its flow was shown (more than $maxLive flow configurations alive): its script restarts at the presentation, state set by app messages is lost" }
+                    }
                 }
             },
             create = newHandler,
@@ -111,6 +127,8 @@ internal sealed class FlowStateHandlers {
                 sandboxUnavailable = true
             }
         }
+
+        override val startsAtConfiguration: Boolean get() = !sandboxUnavailable
 
         private fun isolateOf(config: AdaptyUI.FlowConfiguration): StateHandler? =
             registry.existing(config)
@@ -140,15 +158,21 @@ internal sealed class FlowStateHandlers {
             config.runtimeState.timerCommands = emptyMap()
             handler.setActionHandler(null)
             handler.reset()
-            handler.injectSDKGlobals(sdkEnvJson, sdkProductsJson)
+            handler.injectSDKGlobals(sdkEnvJson, sdkProductsJson, config.startPayload)
+            val injectedVirtualCurrencies = handler.injectVirtualCurrencies(config)
             handler.loadScript(config.initialScript)
             if (sdkProductsJson != "{}") handler.sendProductsLoaded()
             handler.stateOwner = config
+            handler.catchUpVirtualCurrencies(config, injectedVirtualCurrencies)
         }
 
         override fun runningStateOf(config: AdaptyUI.FlowConfiguration): StateHandler? =
             isolateOf(config)?.takeIf { it.stateOwner === config }
                 ?: fallback.initializedOrNull()?.runningStateOf(config)
+
+        override fun runningOwners(): List<AdaptyUI.FlowConfiguration> =
+            registry.owners().filter { isolateOf(it)?.stateOwner === it } +
+                fallback.initializedOrNull()?.runningOwners().orEmpty()
 
         override fun release(config: AdaptyUI.FlowConfiguration) {
             if (config.runtimeState.isolateStateHandler != null) registry.release(config)

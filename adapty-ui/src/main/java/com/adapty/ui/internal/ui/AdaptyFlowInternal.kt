@@ -113,7 +113,7 @@ internal fun AdaptyFlowInternal(viewModel: FlowViewModel) {
         else -> latchedFallback
     }
     CompositionLocalProvider(
-        LocalLayoutDirection provides if (viewConfig.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
+        LocalLayoutDirection provides if (viewConfig.isRightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr,
         LocalCustomInsets provides effectiveInsets.wrap(),
         LocalIsLegacyFormat provides viewConfig.isLegacyFormat,
     ) {

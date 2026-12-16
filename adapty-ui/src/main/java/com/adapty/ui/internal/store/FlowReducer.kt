@@ -25,6 +25,7 @@ import com.adapty.ui.internal.utils.log
 import com.adapty.ui.listeners.AdaptyUiTagResolver
 import com.adapty.utils.AdaptyLogLevel.Companion.ERROR
 import com.adapty.utils.AdaptyLogLevel.Companion.WARN
+import java.util.Locale
 import java.util.UUID
 
 internal fun reduce(
@@ -214,7 +215,7 @@ internal fun reduce(
     is Message.JSCallback.OpenUrl -> {
         val resolvedUrl = when (val source = message.source) {
             is Message.JSCallback.OpenUrl.Source.Url -> source.url
-            is Message.JSCallback.OpenUrl.Source.StringId -> resolveTextParam(source.stringId, state.texts.items, state.config.tagResolver)
+            is Message.JSCallback.OpenUrl.Source.StringId -> resolveTextParam(source.stringId, state.texts.items, state.config.tagResolver, state.config.viewConfig.formatLocale, state.config.viewConfig.virtualCurrencies())
                 ?: return state to listOf(Effect.NotifyListener.OnError(adaptyError(
                     message = "open-url action string id '${source.stringId}' did not resolve to a URL",
                     adaptyErrorCode = AdaptyErrorCode.INVALID_ACTION_URL,
@@ -372,6 +373,7 @@ internal fun reduce(
                 Effect.LogFlowEvent(
                     state.config.viewConfig.mode.flow,
                     state.config.viewConfig.id,
+                    state.config.viewConfig.mode.layoutId,
                     message.name,
                     params,
                 )
@@ -401,12 +403,14 @@ internal fun reduce(
         } else {
             val texts = state.texts.items
             val tagResolver = state.config.tagResolver
+            val locale = state.config.viewConfig.formatLocale
+            val virtualCurrencies = state.config.viewConfig.virtualCurrencies()
             state.copy(ui = state.ui.copy(
                 alertDialog = AlertDialogState(
-                    title = resolveAlertText(message.titleStringId, message.title, texts, tagResolver),
-                    message = resolveAlertText(message.messageStringId, message.message, texts, tagResolver),
+                    title = resolveAlertText(message.titleStringId, message.title, texts, tagResolver, locale, virtualCurrencies),
+                    message = resolveAlertText(message.messageStringId, message.message, texts, tagResolver, locale, virtualCurrencies),
                     actions = message.actions.map { action ->
-                        action.copy(title = resolveAlertText(action.titleStringId, action.title, texts, tagResolver))
+                        action.copy(title = resolveAlertText(action.titleStringId, action.title, texts, tagResolver, locale, virtualCurrencies))
                     },
                     callbackId = message.callbackId,
                 )
@@ -527,7 +531,7 @@ internal fun reduce(
             }
         }
 
-        effects.add(Effect.UpdateTagResolver(newConfig.tagResolver))
+        effects.add(Effect.UpdateTagResolver(newConfig.tagResolver, viewConfig.runtimeState.profileCache.virtualCurrencies))
 
         newState to effects
     }
@@ -622,16 +626,23 @@ private fun resolveTextParam(
     value: String,
     texts: Map<String, AdaptyUI.FlowConfiguration.TextItem>,
     customTagResolver: AdaptyUiTagResolver,
-): String? = texts[value]?.toPlainText(customTagResolver)
+    locale: Locale,
+    virtualCurrencies: Map<String, Long>?,
+): String? = texts[value]?.toPlainText(customTagResolver, locale, virtualCurrencies)
+
+private fun AdaptyUI.FlowConfiguration.virtualCurrencies(): Map<String, Long>? =
+    runtimeState.profileCache.virtualCurrencies.value
 
 private fun resolveAlertText(
     stringId: String?,
     text: String?,
     texts: Map<String, AdaptyUI.FlowConfiguration.TextItem>,
     customTagResolver: AdaptyUiTagResolver,
+    locale: Locale,
+    virtualCurrencies: Map<String, Long>?,
 ): String? {
     if (stringId == null) return text
-    resolveTextParam(stringId, texts, customTagResolver)?.let { return it }
+    resolveTextParam(stringId, texts, customTagResolver, locale, virtualCurrencies)?.let { return it }
     log(ERROR) { "$LOG_PREFIX showAlertDialog: string id '$stringId' is not localized or does not resolve" }
     return text
 }

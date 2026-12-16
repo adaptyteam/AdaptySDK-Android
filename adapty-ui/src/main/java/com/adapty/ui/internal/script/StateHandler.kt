@@ -11,7 +11,9 @@ import com.adapty.ui.internal.utils.LOG_PREFIX_ERROR
 import com.adapty.ui.internal.utils.Scope
 import com.adapty.ui.internal.utils.TwoWayBinding
 import com.adapty.ui.internal.utils.log
+import com.adapty.ui.internal.utils.toJsString
 import com.adapty.utils.AdaptyLogLevel.Companion.ERROR
+import kotlin.math.truncate
 
 internal interface StateHandler {
 
@@ -50,9 +52,11 @@ internal interface StateHandler {
 
     suspend fun invokePermissionCallback(callbackId: String, response: Map<String, Any?>)
 
-    suspend fun injectSDKGlobals(sdkEnvJson: String, sdkProductsJson: String)
+    suspend fun injectSDKGlobals(sdkEnvJson: String, sdkProductsJson: String, startPayload: StartPayload?)
 
     suspend fun updateSDKProducts(sdkProductsJson: String)
+
+    suspend fun updateVirtualCurrencies(balances: Map<String, Long>?)
 
     fun setActionHandler(handler: ActionHandler?)
 
@@ -88,23 +92,47 @@ internal fun StateAccessor.get(binding: Binding, contextPath: String?) : Any? {
     return rawValue
 }
 
-internal fun Any?.toJsInt(): Int? = when (this) {
-    is Number -> toInt()
-    is Boolean -> if (this) 1 else 0
-    else -> null
-}
+internal fun Any?.toJsNumber(): Double? = when (this) {
+    null -> null
+    is Number -> toDouble()
+    is Boolean -> if (this) 1.0 else 0.0
+    else -> jsToNumber(this)
+}?.takeIf { it.isFinite() }
 
-internal fun Any?.toJsFloat(): Float? = when (this) {
-    is Number -> toFloat()
-    is Boolean -> if (this) 1f else 0f
-    else -> null
-}
+internal fun Any?.toJsInt(): Int? = toJsNumber()?.toInt()
+
+internal fun Any?.toJsFloat(): Float? = toJsNumber()?.toFloat()
 
 internal fun Any?.toJsLong(): Long? = when (this) {
     is Number -> toLong()
-    is Boolean -> if (this) 1L else 0L
-    is String, is List<*>, is Map<*, *> -> jsToNumber(this).takeIf { it.isFinite() }?.toLong()
-    else -> null
+    else -> toJsNumber()?.toLong()
+}
+
+internal fun Any?.toJsInt32(): Int? = when (this) {
+    null -> null
+    is Number -> toDouble().jsToInt32()
+    is Boolean -> if (this) 1 else 0
+    else -> jsToNumber(this).jsToInt32()
+}
+
+private fun Double.jsToInt32(): Int =
+    if (isFinite()) truncate(this).rem(4294967296.0).toLong().toInt() else 0
+
+internal fun Any?.toJsBoolean(): Boolean? = when (this) {
+    null -> null
+    is Boolean -> this
+    is Number -> toDouble().let { it != 0.0 && !it.isNaN() }
+    is String -> isNotEmpty()
+    else -> true
+}
+
+internal fun Any?.toJsStringValue(): String? = when (this) {
+    null -> null
+    is String -> this
+    is Number -> toDouble().toJsString()
+    is List<*> -> joinToString(",") { it.toJsStringValue().orEmpty() }
+    is Map<*, *> -> "[object Object]"
+    else -> toString()
 }
 
 private fun jsToNumber(value: Any?): Double = when (value) {
@@ -161,17 +189,3 @@ private fun applyConverter(value: Any?, converter: String, params: Any?): Any? {
         else -> value
     }
 }
-
-private fun Any?.toJsInt32(): Int? = when (this) {
-    is Number -> toDouble().jsToInt32()
-    is Boolean -> if (this) 1 else 0
-    is String -> jsToNumber().jsToInt32()
-    else -> null
-}
-
-private fun String.jsToNumber(): Double = trim().let { s ->
-    if (s.isEmpty()) 0.0 else s.toDoubleOrNull() ?: Double.NaN
-}
-
-private fun Double.jsToInt32(): Int =
-    if (isNaN() || isInfinite()) 0 else toLong().toInt()

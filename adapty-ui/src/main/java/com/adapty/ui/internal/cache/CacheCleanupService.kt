@@ -26,7 +26,7 @@ internal class CacheCleanupService(
         executor.execute {
             try {
                 val cacheDir = cacheFileManager.getDir()
-                if (cacheFileManager.getSize(cacheDir) <= currentCacheConfig.diskStorageSizeLimit)
+                if (cacheFileManager.getTotalSize(cacheDir) <= currentCacheConfig.diskStorageSizeLimit)
                     return@execute
                 cacheDir.listFiles()?.forEach { file ->
                     val exists = file?.exists() ?: return@forEach

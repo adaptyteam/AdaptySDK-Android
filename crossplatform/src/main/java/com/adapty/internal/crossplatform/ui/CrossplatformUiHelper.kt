@@ -270,6 +270,7 @@ class CrossplatformUiHelper internal constructor(
             localizationStrategy = flowUiManager.localizationStrategy(args),
             loadTimeout = args.loadTimeout ?: DEFAULT_PLACEMENT_TIMEOUT,
             customLayoutId = args.customLayoutId,
+            startPayload = args.startPayload,
         ) { viewConfigResult ->
             when (viewConfigResult) {
                 is AdaptyResult.Success -> {
@@ -320,7 +321,7 @@ class CrossplatformUiHelper internal constructor(
         products: List<AdaptyPaywallProduct>? = null,
         onSuccess: Callback<AdaptyUiFlowView>,
     ) {
-        val view = AdaptyUiFlowView(args.flow, locale = viewConfig.localizationId)
+        val view = AdaptyUiFlowView(args.flow, locale = viewConfig.locale)
 
         cacheFlowUiData(
             FlowUiData(viewConfig, products, args, view)

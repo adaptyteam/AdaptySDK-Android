@@ -295,15 +295,24 @@ internal class JSStateHandler(
         refreshStateCache()
     }
 
-    override suspend fun injectSDKGlobals(sdkEnvJson: String, sdkProductsJson: String) {
-        stateMachine.injectSDKGlobals(sdkEnvJson, sdkProductsJson)
-        setStaticValue("SDKEnv", gson.fromJson(sdkEnvJson, Map::class.java))
+    override suspend fun injectSDKGlobals(sdkEnvJson: String, sdkProductsJson: String, startPayload: StartPayload?) {
+        stateMachine.injectSDKGlobals(sdkEnvJson, sdkProductsJson, startPayload)
+        val sdkEnv = gson.fromJson(sdkEnvJson, Map::class.java)
+        setStaticValue(
+            "SDKEnv",
+            if (startPayload == null) sdkEnv
+            else sdkEnv + ("startPayload" to gson.fromJson(startPayload.json, Map::class.java)),
+        )
         setStaticValue("SDKProducts", gson.fromJson(sdkProductsJson, Map::class.java))
     }
 
     override suspend fun updateSDKProducts(sdkProductsJson: String) {
         stateMachine.updateSDKProducts(sdkProductsJson)
         setStaticValue("SDKProducts", gson.fromJson(sdkProductsJson, Map::class.java))
+    }
+
+    override suspend fun updateVirtualCurrencies(balances: Map<String, Long>?) {
+        stateMachine.updateVirtualCurrencies(SDKGlobals.buildVirtualCurrenciesLiteral(balances))
     }
 
     private fun setStaticValue(key: String, value: Any?) {

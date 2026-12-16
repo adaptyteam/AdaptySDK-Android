@@ -12,6 +12,7 @@ internal class ConfigEffectHandler(
         when (effect) {
             is Effect.UpdateTagResolver -> {
                 textResolver.setCustomTagResolver(effect.resolver)
+                textResolver.setVirtualCurrencies(effect.virtualCurrencies)
             }
             else -> return
         }

@@ -6,19 +6,24 @@ import com.adapty.internal.utils.InternalAdaptyApi
 import com.adapty.ui.internal.utils.LOG_PREFIX
 import com.adapty.ui.internal.utils.log
 import com.adapty.utils.AdaptyLogLevel.Companion.WARN
+import java.math.RoundingMode
 import java.text.DateFormat
+import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-private val NUMBER_FORMAT_REGEX = Regex("^%[+\\-0 ]*(\\d+)?(\\.\\d+)?[df]$")
-private val INTEGER_FORMAT_REGEX = Regex("^%[+\\-0 ]*\\d*d$")
 private const val DEFAULT_NUMBER_FORMAT = "%d"
 private const val DEFAULT_TIMER_COMPONENT_FORMAT = "%01d"
 private const val DEFAULT_TIMER_TOTAL_FORMAT = "%d"
+private const val MAX_TIMER_SECONDS = 1e15
+private const val SECONDS_PER_MINUTE = 60L
+private const val SECONDS_PER_HOUR = 3600L
+private const val SECONDS_PER_DAY = 86400L
 
 internal const val CONVERTER_PARAM_FORMAT = "format"
+internal const val CONVERTER_PARAM_PATTERN = "pattern"
+internal const val CONVERTER_PARAM_ROUNDING = "rounding"
 internal const val CONVERTER_PARAM_DATE_STYLE = "date_style"
 internal const val CONVERTER_PARAM_TIME_STYLE = "time_style"
 
@@ -27,34 +32,95 @@ internal data class ConverterSpec(
     val params: Map<String, Any?>? = null,
 )
 
+internal sealed class NumberStyle {
+
+    abstract fun format(value: Long): String
+    abstract fun format(value: Double): String
+
+    class Printf(private val format: PrintfFormat, locale: Locale) : NumberStyle() {
+        private val decimalSeparator = DecimalFormatSymbols.getInstance(locale).decimalSeparator
+
+        override fun format(value: Long): String = format.format(value, decimalSeparator)
+
+        override fun format(value: Double): String = format.format(value, decimalSeparator)
+    }
+
+    class Pattern(private val formatter: DecimalFormat) : NumberStyle() {
+
+        override fun format(value: Long): String = formatter.format(value)
+
+        override fun format(value: Double): String = formatter.format(value)
+    }
+
+    internal companion object {
+        private val ROUNDING_MODES = mapOf(
+            "half_even" to RoundingMode.HALF_EVEN,
+            "half_up" to RoundingMode.HALF_UP,
+            "half_down" to RoundingMode.HALF_DOWN,
+            "up" to RoundingMode.UP,
+            "down" to RoundingMode.DOWN,
+            "ceiling" to RoundingMode.CEILING,
+            "floor" to RoundingMode.FLOOR,
+        )
+
+        fun fromParams(
+            params: Map<String, Any?>?,
+            locale: Locale,
+            defaultFormat: String,
+            integerOnly: Boolean,
+            acceptsFormat: Boolean = true,
+        ): NumberStyle {
+            patternFromParams(params, locale)?.let { return it }
+            val format = (params?.get(CONVERTER_PARAM_FORMAT) as? String)?.takeIf { acceptsFormat }
+            val parsed = format?.let { PrintfFormat.parse(it, integerOnly) }
+            if (format != null && parsed == null) {
+                log(WARN) { "$LOG_PREFIX Invalid number format \"$format\", falling back to \"$defaultFormat\"" }
+            }
+            val printf = parsed ?: requireNotNull(PrintfFormat.parse(defaultFormat, integerOnly))
+            return Printf(printf, locale)
+        }
+
+        private fun patternFromParams(params: Map<String, Any?>?, locale: Locale): Pattern? {
+            val pattern = params?.get(CONVERTER_PARAM_PATTERN) as? String ?: return null
+            val roundingName = params[CONVERTER_PARAM_ROUNDING] as? String
+            val rounding = if (roundingName == null) RoundingMode.HALF_EVEN else ROUNDING_MODES[roundingName]
+            if (rounding == null) {
+                log(WARN) { "$LOG_PREFIX Invalid number rounding \"$roundingName\", falling back to the format" }
+                return null
+            }
+            val formatter = if (pattern.isEmpty() || '¤' in pattern || pattern.count { it == ';' } > 1) {
+                null
+            } else {
+                runCatching { DecimalFormat(pattern, DecimalFormatSymbols.getInstance(locale)) }.getOrNull()
+            }
+            if (formatter == null) {
+                log(WARN) { "$LOG_PREFIX Invalid number pattern \"$pattern\", falling back to the format" }
+                return null
+            }
+            formatter.roundingMode = rounding
+            return Pattern(formatter)
+        }
+    }
+}
+
 internal sealed class TagConverter {
 
-    abstract fun format(value: Any, locale: Locale): String?
+    abstract fun format(value: Any): String?
 
-    class Percent(private val format: String) : TagConverter() {
-        override fun format(value: Any, locale: Locale): String? {
-            val raw = value.coerceToDouble() ?: return null
-            val percent = raw.coerceIn(0.0, 1.0) * 100.0
-            return runCatching {
-                if (format.endsWith("d")) {
-                    String.format(format, percent.toLong())
-                } else {
-                    String.format(format, percent).applyDecimalSeparator(locale)
-                }
-            }.getOrNull()
+    class Number(private val style: NumberStyle) : TagConverter() {
+        override fun format(value: Any): String? = when (value) {
+            is Int, is Long, is Short, is Byte -> style.format((value as kotlin.Number).toLong())
+            else -> value.coerceToDouble()?.let(style::format)
         }
     }
 
-    class Number(private val format: String) : TagConverter() {
-        override fun format(value: Any, locale: Locale): String? {
-            val raw = value.coerceToDouble() ?: return null
-            return runCatching {
-                if (format.endsWith("d")) {
-                    String.format(format, raw.toLong())
-                } else {
-                    String.format(format, raw).applyDecimalSeparator(locale)
-                }
-            }.getOrNull()
+    class Percent(private val style: NumberStyle) : TagConverter() {
+        override fun format(value: Any): String? {
+            val fraction = value.coerceToDouble()?.coerceIn(0.0, 1.0) ?: return null
+            return when (style) {
+                is NumberStyle.Printf -> style.format(fraction * 100.0)
+                is NumberStyle.Pattern -> style.format(fraction)
+            }
         }
     }
 
@@ -62,9 +128,12 @@ internal sealed class TagConverter {
         private val pattern: String?,
         private val dateStyle: Int,
         private val timeStyle: Int,
+        private val locale: Locale,
     ) : TagConverter() {
 
-        override fun format(value: Any, locale: Locale): String? {
+        private val formatter: DateFormat? by lazy(LazyThreadSafetyMode.NONE) { buildFormatter() }
+
+        override fun format(value: Any): String? {
             val date = when (value) {
                 is Date -> value
                 is Boolean -> return null
@@ -72,11 +141,11 @@ internal sealed class TagConverter {
                 else -> return null
             }
             if (pattern == null && dateStyle == STYLE_NONE && timeStyle == STYLE_NONE) return ""
-            val formatter = buildFormatter(locale) ?: return null
+            val formatter = formatter ?: return null
             return runCatching { formatter.format(date) }.getOrNull()
         }
 
-        private fun buildFormatter(locale: Locale): DateFormat? {
+        private fun buildFormatter(): DateFormat? {
             if (pattern != null) {
                 return runCatching { SimpleDateFormat(pattern, locale) }.getOrNull()
             }
@@ -90,15 +159,16 @@ internal sealed class TagConverter {
         internal companion object Factory {
             internal const val STYLE_NONE = -1
 
-            fun fromParams(params: Map<String, Any?>?): DateTime {
+            fun fromParams(params: Map<String, Any?>?, locale: Locale): DateTime {
                 val pattern = params?.get(CONVERTER_PARAM_FORMAT) as? String
                 if (pattern != null) {
-                    return DateTime(pattern, STYLE_NONE, STYLE_NONE)
+                    return DateTime(pattern, STYLE_NONE, STYLE_NONE, locale)
                 }
                 return DateTime(
                     pattern = null,
                     dateStyle = parseStyle(params?.get(CONVERTER_PARAM_DATE_STYLE) as? String),
                     timeStyle = parseStyle(params?.get(CONVERTER_PARAM_TIME_STYLE) as? String),
+                    locale = locale,
                 )
             }
 
@@ -116,115 +186,56 @@ internal sealed class TagConverter {
         }
     }
 
-    sealed class Timer(val updatesPerSecond: Int) : TagConverter() {
-        final override fun format(value: Any, locale: Locale): String? {
+    class Timer(private val unit: TimerUnit, private val style: NumberStyle) : TagConverter() {
+        override fun format(value: Any): String? {
             if (value is Boolean) return null
-            val seconds = (value as? kotlin.Number)?.toDouble()?.coerceAtLeast(0.0) ?: return null
-            return runCatching { formatSeconds(seconds) }.getOrNull()
+            val seconds = (value as? kotlin.Number)?.toDouble() ?: return null
+            return style.format(unit.component(seconds.coerceIn(0.0, MAX_TIMER_SECONDS)))
         }
+    }
 
-        protected abstract fun formatSeconds(seconds: Double): String
+    internal enum class TimerUnit(
+        val converterName: String,
+        val updatesPerSecond: Int,
+        private val defaultFormat: String?,
+        private val fixedFormat: String,
+        val component: (seconds: Double) -> Long,
+    ) {
+        DAYS("days", 1, DEFAULT_TIMER_COMPONENT_FORMAT, "", { it.toLong() / SECONDS_PER_DAY }),
+        HOURS("hours", 1, DEFAULT_TIMER_COMPONENT_FORMAT, "", { it.toLong() % SECONDS_PER_DAY / SECONDS_PER_HOUR }),
+        MINUTES("minutes", 1, DEFAULT_TIMER_COMPONENT_FORMAT, "", { it.toLong() % SECONDS_PER_HOUR / SECONDS_PER_MINUTE }),
+        SECONDS("seconds", 1, DEFAULT_TIMER_COMPONENT_FORMAT, "", { it.toLong() % SECONDS_PER_MINUTE }),
+        DECISECONDS("deciseconds", 10, null, "%d", { (it * 10).toLong() % 10 }),
+        CENTISECONDS("centiseconds", 100, null, "%02d", { (it * 100).toLong() % 100 }),
+        MILLISECONDS("milliseconds", 120, null, "%03d", { (it * 1000).toLong() % 1000 }),
+        TOTAL_DAYS("total_days", 1, DEFAULT_TIMER_TOTAL_FORMAT, "", { (it / SECONDS_PER_DAY).toLong() }),
+        TOTAL_HOURS("total_hours", 1, DEFAULT_TIMER_TOTAL_FORMAT, "", { (it / SECONDS_PER_HOUR).toLong() }),
+        TOTAL_MINUTES("total_minutes", 1, DEFAULT_TIMER_TOTAL_FORMAT, "", { (it / SECONDS_PER_MINUTE).toLong() }),
+        TOTAL_SECONDS("total_seconds", 1, DEFAULT_TIMER_TOTAL_FORMAT, "", { it.toLong() }),
+        TOTAL_MILLISECONDS("total_milliseconds", 120, DEFAULT_TIMER_TOTAL_FORMAT, "", { (it * 1000).toLong() });
 
-        class Days(private val format: String) : Timer(updatesPerSecond = 1) {
-            override fun formatSeconds(seconds: Double): String =
-                String.format(format, seconds.toLong() / SECONDS_PER_DAY)
-        }
+        fun style(params: Map<String, Any?>?, locale: Locale): NumberStyle = NumberStyle.fromParams(
+            params = params,
+            locale = locale,
+            defaultFormat = defaultFormat ?: fixedFormat,
+            integerOnly = true,
+            acceptsFormat = defaultFormat != null,
+        )
 
-        class Hours(private val format: String) : Timer(updatesPerSecond = 1) {
-            override fun formatSeconds(seconds: Double): String =
-                String.format(format, seconds.toLong() % SECONDS_PER_DAY / SECONDS_PER_HOUR)
-        }
+        internal companion object {
+            private val byName = values().associateBy { it.converterName }
 
-        class Minutes(private val format: String) : Timer(updatesPerSecond = 1) {
-            override fun formatSeconds(seconds: Double): String =
-                String.format(format, seconds.toLong() % SECONDS_PER_HOUR / SECONDS_PER_MINUTE)
-        }
-
-        class Seconds(private val format: String) : Timer(updatesPerSecond = 1) {
-            override fun formatSeconds(seconds: Double): String =
-                String.format(format, seconds.toLong() % SECONDS_PER_MINUTE)
-        }
-
-        object Deciseconds : Timer(updatesPerSecond = 10) {
-            override fun formatSeconds(seconds: Double): String =
-                String.format("%d", (seconds * 10).toLong() % 10)
-        }
-
-        object Centiseconds : Timer(updatesPerSecond = 100) {
-            override fun formatSeconds(seconds: Double): String =
-                String.format("%02d", (seconds * 100).toLong() % 100)
-        }
-
-        object Milliseconds : Timer(updatesPerSecond = 120) {
-            override fun formatSeconds(seconds: Double): String =
-                String.format("%03d", (seconds * 1000).toLong() % 1000)
-        }
-
-        class TotalDays(private val format: String) : Timer(updatesPerSecond = 1) {
-            override fun formatSeconds(seconds: Double): String =
-                String.format(format, (seconds / SECONDS_PER_DAY).toLong())
-        }
-
-        class TotalHours(private val format: String) : Timer(updatesPerSecond = 1) {
-            override fun formatSeconds(seconds: Double): String =
-                String.format(format, (seconds / SECONDS_PER_HOUR).toLong())
-        }
-
-        class TotalMinutes(private val format: String) : Timer(updatesPerSecond = 1) {
-            override fun formatSeconds(seconds: Double): String =
-                String.format(format, (seconds / SECONDS_PER_MINUTE).toLong())
-        }
-
-        class TotalSeconds(private val format: String) : Timer(updatesPerSecond = 1) {
-            override fun formatSeconds(seconds: Double): String =
-                String.format(format, seconds.toLong())
-        }
-
-        class TotalMilliseconds(private val format: String) : Timer(updatesPerSecond = 120) {
-            override fun formatSeconds(seconds: Double): String =
-                String.format(format, (seconds * 1000).toLong())
-        }
-
-        internal companion object Factory {
-            private const val SECONDS_PER_MINUTE = 60L
-            private const val SECONDS_PER_HOUR = 3600L
-            private const val SECONDS_PER_DAY = 86400L
-
-            fun fromParams(name: String, params: Map<String, Any?>?): Timer? {
-                val format = (params?.get(CONVERTER_PARAM_FORMAT) as? String)
-                    ?.let(::validateIntegerFormat)
-                return when (name) {
-                    "days" -> Days(format ?: DEFAULT_TIMER_COMPONENT_FORMAT)
-                    "hours" -> Hours(format ?: DEFAULT_TIMER_COMPONENT_FORMAT)
-                    "minutes" -> Minutes(format ?: DEFAULT_TIMER_COMPONENT_FORMAT)
-                    "seconds" -> Seconds(format ?: DEFAULT_TIMER_COMPONENT_FORMAT)
-                    "deciseconds" -> Deciseconds
-                    "centiseconds" -> Centiseconds
-                    "milliseconds" -> Milliseconds
-                    "total_days" -> TotalDays(format ?: DEFAULT_TIMER_TOTAL_FORMAT)
-                    "total_hours" -> TotalHours(format ?: DEFAULT_TIMER_TOTAL_FORMAT)
-                    "total_minutes" -> TotalMinutes(format ?: DEFAULT_TIMER_TOTAL_FORMAT)
-                    "total_seconds" -> TotalSeconds(format ?: DEFAULT_TIMER_TOTAL_FORMAT)
-                    "total_milliseconds" -> TotalMilliseconds(format ?: DEFAULT_TIMER_TOTAL_FORMAT)
-                    else -> null
-                }
-            }
-
-            private fun validateIntegerFormat(format: String): String? {
-                if (INTEGER_FORMAT_REGEX.matches(format)) return format
-                log(WARN) { "$LOG_PREFIX Invalid integer format \"$format\", falling back to default" }
-                return null
-            }
+            fun byName(name: String): TimerUnit? = byName[name]
         }
     }
 
     internal companion object {
-        fun fromJson(spec: ConverterSpec): TagConverter? {
-            Timer.fromParams(spec.name, spec.params)?.let { return it }
+        fun fromJson(spec: ConverterSpec, locale: Locale): TagConverter? {
+            TimerUnit.byName(spec.name)?.let { return Timer(it, it.style(spec.params, locale)) }
             return when (spec.name) {
-                "percent" -> Percent(validateNumberFormat(spec.formatParam()) ?: DEFAULT_NUMBER_FORMAT)
-                "number" -> Number(validateNumberFormat(spec.formatParam()) ?: DEFAULT_NUMBER_FORMAT)
-                "date_time" -> DateTime.fromParams(spec.params)
+                "percent" -> Percent(numberStyle(spec.params, locale))
+                "number" -> Number(numberStyle(spec.params, locale))
+                "date_time" -> DateTime.fromParams(spec.params, locale)
                 else -> {
                     log(WARN) { "$LOG_PREFIX Unsupported tag converter: \"${spec.name}\"" }
                     null
@@ -232,24 +243,14 @@ internal sealed class TagConverter {
             }
         }
 
-        private fun ConverterSpec.formatParam(): String? = params?.get(CONVERTER_PARAM_FORMAT) as? String
-
-        private fun validateNumberFormat(format: String?): String? {
-            if (format == null) return null
-            if (NUMBER_FORMAT_REGEX.matches(format)) return format
-            log(WARN) { "$LOG_PREFIX Invalid number format \"$format\", falling back to \"$DEFAULT_NUMBER_FORMAT\"" }
-            return null
-        }
+        private fun numberStyle(params: Map<String, Any?>?, locale: Locale) =
+            NumberStyle.fromParams(params, locale, DEFAULT_NUMBER_FORMAT, integerOnly = false)
     }
 }
 
 private fun Any.coerceToDouble(): Double? = when (this) {
     is Number -> toDouble()
+    is Boolean -> if (this) 1.0 else 0.0
     is String -> toDoubleOrNull()
     else -> null
-}
-
-private fun String.applyDecimalSeparator(locale: Locale): String {
-    val sep = DecimalFormatSymbols.getInstance(locale).decimalSeparator
-    return if (sep == '.') this else replace('.', sep)
 }

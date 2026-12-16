@@ -9,6 +9,7 @@ import com.adapty.internal.data.cache.CacheRepository
 import com.adapty.internal.data.cloud.CloudRepository
 import com.adapty.internal.data.models.DeviceInfo
 import com.adapty.internal.data.models.FlowRequestLocale
+import com.adapty.internal.data.models.LoadedFlowViewConfig
 import com.adapty.internal.utils.DeviceInfoResolver
 import com.adapty.internal.utils.FlowMapper
 import com.adapty.internal.utils.INF_PLACEMENT_TIMEOUT_MILLIS
@@ -56,7 +57,7 @@ internal class FlowInteractor(
         customLayoutId: String? = null,
         deviceInfoOverride: DeviceInfo? = null,
         resolveRequestLocale: suspend (locales: List<String>, defaultLocale: String?) -> String?,
-    ): Flow<Pair<Map<String, Any>, FlowRequestLocale>> {
+    ): Flow<LoadedFlowViewConfig> {
         val layoutsConfiguration = flow.layoutsConfiguration ?: return noViewConfigurationError()
         val flowLayout = try {
             layoutsConfiguration.getLayout(deviceInfoOverride ?: deviceInfoResolver.current(), customLayoutId)
@@ -67,7 +68,7 @@ internal class FlowInteractor(
         val layoutId = flowLayout.id
 
         flow.viewConfig?.let { embeddedConfig ->
-            return flowOf(wrapViewConfigIfNeeded(embeddedConfig, versionId) to FlowRequestLocale.Unresolved)
+            return flowOf(LoadedFlowViewConfig(wrapViewConfigIfNeeded(embeddedConfig, versionId), FlowRequestLocale.Unresolved, layoutId))
         }
 
         return flow {
@@ -79,7 +80,7 @@ internal class FlowInteractor(
             }
             emitAll(
                 loadViewConfiguration(flow.id, versionId, layoutId, requestLocale, loadTimeout)
-                    .map { rawConfig -> rawConfig to requestLocale }
+                    .map { rawConfig -> LoadedFlowViewConfig(rawConfig, requestLocale, layoutId) }
             )
         }
     }

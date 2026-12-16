@@ -20,6 +20,9 @@ import com.adapty.internal.utils.DEFAULT_PLACEMENT_LOCALE
 import com.adapty.internal.utils.DEFAULT_PLACEMENT_TIMEOUT
 import com.adapty.internal.utils.HashingHelper
 import com.adapty.internal.utils.InternalAdaptyApi
+import com.adapty.internal.utils.profileLatest
+import com.adapty.internal.utils.profileUpdates
+import com.adapty.internal.utils.MetaInfoRetriever
 import com.adapty.models.AdaptyFlow
 import com.adapty.models.AdaptyOnboarding
 import com.adapty.models.AdaptyPaywallProduct
@@ -37,6 +40,10 @@ import com.adapty.ui.internal.script.JSStateHandler
 import com.adapty.ui.internal.script.JSStateMachine
 import com.adapty.ui.internal.script.JSActionBridge
 import com.adapty.ui.internal.script.FlowStateHandlers
+import com.adapty.ui.internal.store.sendProfileDidChange
+import com.adapty.ui.internal.profile.FlowProfileFeed
+import com.adapty.ui.internal.script.SDKGlobals
+import com.adapty.ui.internal.script.StartPayload
 import com.adapty.ui.internal.store.FlowRuntimeState
 import com.adapty.ui.internal.store.sendApplicationMessage
 import com.adapty.ui.internal.ui.element.BoxElement
@@ -48,6 +55,7 @@ import com.adapty.ui.internal.utils.LOG_PREFIX_ERROR
 import com.adapty.ui.internal.utils.FlowMode
 import com.adapty.ui.internal.utils.VisualValue
 import com.adapty.ui.internal.utils.log
+import com.adapty.ui.internal.utils.startFlowStateAtConfiguration
 import com.adapty.ui.listeners.AdaptyFlowDefaultEventListener
 import com.adapty.ui.listeners.AdaptyFlowEventListener
 import com.adapty.ui.listeners.AdaptyUiObserverModeHandler
@@ -63,12 +71,16 @@ import com.adapty.ui.onboardings.internal.serialization.OnboardingEventsParser
 import com.adapty.ui.onboardings.internal.serialization.OnboardingStateUpdatedParamsParser
 import com.adapty.ui.onboardings.listeners.AdaptyOnboardingEventListener
 import com.adapty.utils.AdaptyLogLevel.Companion.ERROR
+import com.adapty.utils.AdaptyResult
 import com.adapty.utils.AdaptyLogLevel.Companion.VERBOSE
 import com.adapty.utils.ResultCallback
 import com.adapty.utils.TimeInterval
 import com.adapty.utils.days
 import com.google.gson.Gson
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 public object AdaptyUI {
 
@@ -181,6 +193,11 @@ public object AdaptyUI {
      * @param[customLayoutId] If the flow defines custom layouts, the id of the layout to render.
      * If `null`, the layout is chosen automatically based on the current device.
      *
+     * @param[startPayload] Data for the flow script, which reads it as `SDKEnv.startPayload`
+     * when it starts; with `null`, `SDKEnv` has no `startPayload`. The value is copied at this
+     * call. To change the data while the flow runs, use [FlowConfiguration.sendAppMessage].
+     * Values: as in the `payload` of [FlowConfiguration.sendAppMessage].
+     *
      * @param[callback] A result containing the [FlowConfiguration] object.
      *
      * @see <a href="https://adapty.io/docs/adapty-flow-builder">Flows</a>
@@ -193,9 +210,10 @@ public object AdaptyUI {
         localizationStrategy: AdaptyUiLocalizationStrategy = AdaptyUiLocalizationStrategy.Auto,
         loadTimeout: TimeInterval = DEFAULT_PLACEMENT_TIMEOUT,
         customLayoutId: String? = null,
+        startPayload: Map<String, Any?>? = null,
         callback: ResultCallback<FlowConfiguration>
     ) {
-        getFlowConfigurationInternal(flow, preferredLocales, localizationStrategy, loadTimeout, customLayoutId, deviceInfoOverride = null, callback = callback)
+        getFlowConfigurationInternal(flow, preferredLocales, localizationStrategy, loadTimeout, customLayoutId, deviceInfoOverride = null, startPayload = startPayload, callback = callback)
     }
 
     @Deprecated(
@@ -222,9 +240,11 @@ public object AdaptyUI {
         loadTimeout: TimeInterval,
         customLayoutId: String?,
         deviceInfoOverride: DeviceInfo?,
+        startPayload: Map<String, Any?>? = null,
         callback: ResultCallback<FlowConfiguration>,
     ) {
         val preferredLocales = preferredLocales.map(String::trim).filter(String::isNotEmpty)
+        val startPayload = startPayload?.let(StartPayload::of)
         Adapty.getFlowViewConfiguration(
             flow,
             loadTimeout,
@@ -237,7 +257,7 @@ public object AdaptyUI {
                     isLegacyFormat = false,
                 )
             },
-            transform = { rawConfig, requestLocale ->
+            transform = { rawConfig, requestLocale, layoutId ->
                 val localeId = when (requestLocale) {
                     is FlowRequestLocale.Resolved -> requestLocale.locale
                     FlowRequestLocale.Unresolved -> localizationStrategy.resolve(
@@ -247,10 +267,31 @@ public object AdaptyUI {
                     )
                 } ?: DEFAULT_PLACEMENT_LOCALE
                 log(VERBOSE) { "$LOG_PREFIX getFlowConfiguration: preferredLocales = $preferredLocales, strategy = $localizationStrategy, requestLocale = $requestLocale -> $localeId" }
-                viewConfigMapper.map(rawConfig, flow, localeId)
+                viewConfigMapper.map(rawConfig, flow, layoutId, localeId).also(::followProfile)
             },
-            callback = callback,
+            callback = { result ->
+                if (result is AdaptyResult.Success) {
+                    result.value.startPayload = startPayload
+                    startScript(result.value)
+                }
+                callback.onResult(result)
+            },
         )
+    }
+
+    private fun startScript(configuration: FlowConfiguration, stateHandlers: FlowStateHandlers? = null) {
+        runCatching {
+            val stateHandlers = stateHandlers ?: Dependencies.injectInternal<FlowStateHandlers>()
+            if (!stateHandlers.startsAtConfiguration) return
+            val sdkEnvJson = SDKGlobals.buildSDKEnvJson(
+                Dependencies.injectInternal<MetaInfoRetriever>(),
+                Dependencies.injectInternal<Context>(),
+                configuration.mode, configuration.formatLocale, configuration.locale, configuration.isRightToLeft,
+            )
+            stateHandlers.startFlowStateAtConfiguration(configuration, sdkEnvJson)
+        }.onFailure { e ->
+            log(ERROR) { "$LOG_PREFIX_ERROR the flow script of ${configuration.id} didn't start: ${e.localizedMessage}" }
+        }
     }
 
     @Deprecated("Starting Adapty SDK 4.0.0, Onboarding Feature is deprecated. Please consider migrating to Flows")
@@ -261,6 +302,11 @@ public object AdaptyUI {
         externalUrlsPresentation: AdaptyWebPresentation = AdaptyWebPresentation.InAppBrowser,
     ): AdaptyOnboardingConfiguration {
         return AdaptyOnboardingConfiguration(onboarding, externalUrlsPresentation)
+    }
+
+    private fun followProfile(config: FlowConfiguration) {
+        runCatching { Dependencies.injectInternal<FlowProfileFeed>().register(config) }
+            .onFailure { e -> log(ERROR) { "$LOG_PREFIX_ERROR ${config.id}: can't follow the profile: ${e.localizedMessage}" } }
     }
 
     private fun preloadMedia(rawConfig: Map<String, Any>) {
@@ -289,12 +335,23 @@ public object AdaptyUI {
     }
 
     public class FlowConfiguration internal constructor(
-        @get:JvmSynthetic internal val id: String,
+        /**
+         * The id of the flow's UI configuration.
+         */
+        public val id: String,
         @get:JvmSynthetic internal val mode: FlowMode,
-        public val isHard: Boolean,
-        @get:JvmSynthetic internal val isRtl: Boolean,
-        @get:JvmSynthetic internal val locale: java.util.Locale,
-        @get:JvmSynthetic internal val localizationId: String? = null,
+        /**
+         * The id of the localization the flow is shown in, as the flow lists it (for example
+         * `"en"` or `"pt-BR"`). It is the one [AdaptyUI.getFlowConfiguration] chose with its
+         * `localizationStrategy` from `preferredLocales`, and can differ from the requested one:
+         * a fallback, the flow's default localization, or the result of a custom resolver.
+         */
+        public val locale: String,
+        /**
+         * Whether the localization the flow is shown in ([locale]) is right-to-left.
+         */
+        public val isRightToLeft: Boolean,
+        @get:JvmSynthetic internal val formatLocale: java.util.Locale,
         @get:JvmSynthetic internal val assets: Map<String, Asset>,
         @get:JvmSynthetic internal val texts: Map<String, TextItem>,
         @get:JvmSynthetic internal val screens: ScreenBundle,
@@ -306,22 +363,35 @@ public object AdaptyUI {
     ) {
         @get:JvmSynthetic internal val runtimeState: FlowRuntimeState = FlowRuntimeState()
 
-        public fun prepareForReuse() {
-            runtimeState.stateHandlers?.release(this)
+        @Volatile
+        @get:JvmSynthetic @set:JvmSynthetic
+        internal var startPayload: StartPayload? = null
+
+        @JvmOverloads
+        public fun prepareForReuse(startPayload: Map<String, Any?>? = null) {
+            if (startPayload != null) this.startPayload = StartPayload.of(startPayload)
+            runtimeState.reuseGeneration.incrementAndGet()
+            runtimeState.presented = false
+            val stateHandlers = runtimeState.stateHandlers
+            stateHandlers?.release(this)
             runtimeState.clear()
             runtimeState.presentationRequest.getAndSet(null)?.complete()
+            if (stateHandlers != null) startScript(this, stateHandlers)
         }
 
         /**
          * Sends a message to the flow script: its `handleSDKEvent` receives
          * `{ id, name: "applicationMsg", payload }`, where `id` is generated by the SDK.
          *
-         * The message is delivered while the flow's state is alive: from the moment a presentation of
-         * this configuration is requested until [prepareForReuse] is called or the SDK discards the
-         * state. A message sent while the script is still loading is delivered once it has loaded. The
-         * flow does not have to be on screen: a closed flow shows the values the script set when it is
-         * presented again. Before the first presentation request and after [prepareForReuse], the
-         * message is dropped with a warning in the log; it is never queued.
+         * The script starts when [AdaptyUI.getFlowConfiguration] delivers this configuration, and
+         * [prepareForReuse] restarts it. A message sent while the script is still loading is delivered
+         * once it has loaded. The flow does not have to be on screen: a flow not presented yet, or a
+         * closed flow presented again, shows the values the script set.
+         *
+         * A message sent while the script is not running (for example, after the SDK released the
+         * flow's state to free memory) is held and delivered once the script starts again. If too many
+         * messages are held, the oldest are dropped with a warning in the log. A message not delivered
+         * by the time [prepareForReuse] is called is dropped: the restarted script never receives it.
          *
          * Messages sent from one thread arrive in the order of the calls. Prefer messages that change
          * the flow's state: actions the script performs while the flow is closed (opening a screen,
@@ -778,6 +848,15 @@ public object AdaptyUI {
         adaptyUiVideoAccessor.provideDeps(appContext)?.let { deps ->
             Dependencies.contribute(deps)
         }
+        val profileScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val profileFeed = FlowProfileFeed(
+            latestProfile = ::profileLatest,
+            balancesChanged = { config -> sendProfileDidChange(config, profileScope) },
+        )
+        Dependencies.contribute(
+            listOf(FlowProfileFeed::class to Dependencies.singleVariantDiObject({ profileFeed }))
+        )
+        profileFeed.observe(profileUpdates(), profileScope)
     }
 
     private val viewConfigMapper: ViewConfigurationMapper by inject()

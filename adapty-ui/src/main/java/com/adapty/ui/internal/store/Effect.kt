@@ -20,6 +20,7 @@ import com.adapty.ui.listeners.AdaptyUiTimerResolver
 import com.adapty.utils.AdaptyLogLevel
 import com.adapty.utils.AdaptyLogLevel.Companion.VERBOSE
 import com.adapty.utils.AdaptyLogLevel.Companion.WARN
+import kotlinx.coroutines.flow.StateFlow
 
 internal sealed interface Effect {
     data class ExecuteJSActions(val actions: List<Action>, val screen: NavigationEntry) : Effect
@@ -28,7 +29,10 @@ internal sealed interface Effect {
 
     data class LoadProducts(val flow: AdaptyFlow, val failureCallback: ProductLoadingFailureCallback) : Effect
     data class LoadRemoteImage(val remoteImage: AdaptyUI.FlowConfiguration.Asset.RemoteImage, val assetId: String) : Effect
-    data class UpdateTagResolver(val resolver: AdaptyUiTagResolver) : Effect
+    data class UpdateTagResolver(
+        val resolver: AdaptyUiTagResolver,
+        val virtualCurrencies: StateFlow<Map<String, Long>?>,
+    ) : Effect
 
     data class AwaitPurchaseParams(val product: AdaptyPaywallProduct) : Effect
     data class StartPurchaseFlow(val product: AdaptyPaywallProduct, val params: AdaptyPurchaseParameters) : Effect
@@ -63,6 +67,7 @@ internal sealed interface Effect {
     data class LogFlowEvent(
         val flow: AdaptyFlow,
         val versionId: String,
+        val layoutId: String,
         val name: String,
         val params: Map<String, Any?>,
     ) : Effect
@@ -109,6 +114,7 @@ internal sealed interface Effect {
         data class DidPurchase(override val id: String, val productId: String, val result: String) : SendSDKEvent()
         data class WillRestorePurchases(override val id: String) : SendSDKEvent()
         data class DidRestorePurchases(override val id: String, val result: String) : SendSDKEvent()
+        data class ProfileDidChange(override val id: String) : SendSDKEvent()
         data class AppMessage(
             override val id: String,
             val payload: Map<String, Any?>,

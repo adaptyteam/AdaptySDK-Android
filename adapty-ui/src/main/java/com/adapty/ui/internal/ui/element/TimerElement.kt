@@ -16,7 +16,6 @@ import com.adapty.internal.utils.InternalAdaptyApi
 import com.adapty.ui.AdaptyUI.FlowConfiguration
 import com.adapty.ui.AdaptyUI.FlowConfiguration.RichText
 import com.adapty.ui.AdaptyUI.FlowConfiguration.TextItem
-import com.adapty.ui.internal.text.ConverterSpec
 import com.adapty.ui.internal.text.StringId
 import com.adapty.ui.internal.text.TagConverter
 import com.adapty.ui.internal.text.TagValueSource
@@ -148,9 +147,8 @@ private fun inspectRichTextUpdateRate(richText: RichText): Int {
         if (richTextItem !is RichText.Item.Tag) continue
         if (richTextItem.tag != TIMER_TAG) continue
         val name = richTextItem.converterName ?: continue
-        val converter = TagConverter.fromJson(ConverterSpec(name, richTextItem.converterParams))
-            as? TagConverter.Timer ?: continue
-        if (converter.updatesPerSecond > rate) rate = converter.updatesPerSecond
+        val updatesPerSecond = TagConverter.TimerUnit.byName(name)?.updatesPerSecond ?: continue
+        if (updatesPerSecond > rate) rate = updatesPerSecond
     }
     return rate
 }

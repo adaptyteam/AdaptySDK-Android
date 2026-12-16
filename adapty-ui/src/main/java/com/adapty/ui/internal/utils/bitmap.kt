@@ -11,6 +11,7 @@ import com.adapty.ui.AdaptyUI.FlowConfiguration.Asset
 import com.adapty.ui.AdaptyUI.FlowConfiguration.Asset.Image.Dimension
 import com.adapty.ui.AdaptyUI.FlowConfiguration.Asset.Image.ScaleType
 import com.adapty.utils.AdaptyLogLevel.Companion.ERROR
+import java.io.File
 import java.io.InputStream
 
 internal fun getBitmap(context: Context, image: Asset.Composite<Asset.Image>, boundsW: Int, boundsH: Int, scaleType: ScaleType): Bitmap? {
@@ -72,6 +73,12 @@ private fun getImageNaturalSize(context: Context, image: Asset.Image): Pair<Int,
             else null
         }
     }
+}
+
+internal fun isDecodableImage(file: File): Boolean {
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    runCatching { BitmapFactory.decodeFile(file.path, options) }
+    return options.outWidth > 0 && options.outHeight > 0
 }
 
 internal fun getBitmap(context: Context, image: Asset.Composite<Asset.Image>, reqDim: Int = 0, dim: Dimension = Dimension.WIDTH) : Bitmap? {

@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import com.adapty.internal.utils.InternalAdaptyApi
 import com.adapty.ui.AdaptyUI.FlowConfiguration.Asset
 import com.adapty.ui.internal.script.get
+import com.adapty.ui.internal.script.toJsBoolean
 import com.adapty.ui.internal.ui.LocalScreenInstance
 import com.adapty.ui.internal.ui.LocalUiEnabled
 import com.adapty.ui.internal.ui.attributes.toComposeFill
@@ -52,7 +53,7 @@ public class ToggleElement internal constructor(
         ) {
             val screen = LocalScreenInstance.current
             Switch(
-                checked = state[value] as? Boolean ?: false,
+                checked = state[value].toJsBoolean() ?: false,
                 onCheckedChange = { checked ->
                     dispatch(Message.ToggleChanged(value, checked, screen))
                 },

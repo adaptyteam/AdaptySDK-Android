@@ -8,7 +8,9 @@ import com.adapty.internal.utils.InternalAdaptyApi
 import com.adapty.ui.AdaptyUI
 import com.adapty.ui.AdaptyUI.FlowConfiguration.Asset.Image
 import com.adapty.ui.internal.utils.LOG_PREFIX
+import com.adapty.ui.internal.utils.isDecodableImage
 import com.adapty.ui.internal.utils.log
+import com.adapty.utils.AdaptyLogLevel.Companion.ERROR
 import com.adapty.utils.AdaptyLogLevel.Companion.VERBOSE
 
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
@@ -40,6 +42,10 @@ internal class MediaFetchService(
         handler.loadMedia(
             onResult = { result ->
                 result.mapCatching { file ->
+                    if (!isDecodableImage(file)) {
+                        log(ERROR) { "$LOG_PREFIX #AdaptyMediaCache# cannot decode image \"...${remoteImage.url.takeLast(10)}\"" }
+                        return@mapCatching
+                    }
                     handleResult?.invoke(Image(source = Image.Source.Uri(Uri.fromFile(file))))
                 }
             },

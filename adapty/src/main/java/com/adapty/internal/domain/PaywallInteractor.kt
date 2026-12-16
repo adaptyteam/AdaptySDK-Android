@@ -5,6 +5,7 @@ package com.adapty.internal.domain
 import androidx.annotation.RestrictTo
 import com.adapty.errors.AdaptyError
 import com.adapty.errors.AdaptyErrorCode.NO_PRODUCT_IDS_FOUND
+import com.adapty.errors.AdaptyErrorCode.WRONG_PARAMETER
 import com.adapty.internal.data.cache.CacheRepository
 import com.adapty.internal.data.cloud.BrowserLauncher
 import com.adapty.internal.data.cloud.CloudRepository
@@ -116,8 +117,7 @@ internal class PaywallInteractor(
 
     fun openWebPaywall(activity: Activity, product: AdaptyPaywallProduct, presentation: AdaptyWebPresentation) {
         val url = webPaywallUrlCreator.create(product)
-        cacheRepository.saveLastWebPaywallOpenedTime(System.currentTimeMillis())
-        browserLauncher.openUrl(activity, url, presentation)
+        openWebPaywallUrl(activity, url, presentation)
     }
 
     fun createWebPaywallUrl(paywall: AdaptyFlowPaywall): Uri =
@@ -125,7 +125,16 @@ internal class PaywallInteractor(
 
     fun openWebPaywall(activity: Activity, paywall: AdaptyFlowPaywall, presentation: AdaptyWebPresentation) {
         val url = webPaywallUrlCreator.create(paywall)
+        openWebPaywallUrl(activity, url, presentation)
+    }
+
+    private fun openWebPaywallUrl(activity: Activity, url: Uri, presentation: AdaptyWebPresentation) {
+        if (!browserLauncher.openUrl(activity, url, presentation)) {
+            throw AdaptyError(
+                message = "Failed opening web paywall url: $url",
+                adaptyErrorCode = WRONG_PARAMETER,
+            )
+        }
         cacheRepository.saveLastWebPaywallOpenedTime(System.currentTimeMillis())
-        browserLauncher.openUrl(activity, url, presentation)
     }
 }

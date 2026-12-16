@@ -30,6 +30,8 @@ import com.adapty.ui.internal.utils.getCurrentLocale
 import com.adapty.ui.internal.utils.log
 import com.adapty.ui.internal.utils.completePresentationRequest
 import com.adapty.ui.internal.utils.initializeFlowStateAsync
+import com.adapty.ui.internal.utils.pinOnScreen
+import com.adapty.ui.internal.utils.unpinFromScreen
 import com.adapty.ui.internal.utils.requestPresentation
 import com.adapty.ui.internal.utils.withAdaptyUIActivated
 import com.adapty.ui.listeners.AdaptyFlowDefaultEventListener
@@ -90,6 +92,22 @@ public class AdaptyFlowView @JvmOverloads constructor(
     private var presentation: (() -> Unit)? = null
     private var presentationPending = false
 
+    private var presentedConfiguration: AdaptyUI.FlowConfiguration? = null
+
+    private var pinnedConfiguration: AdaptyUI.FlowConfiguration? = null
+
+    private fun pin(configuration: AdaptyUI.FlowConfiguration) {
+        if (pinnedConfiguration === configuration) return
+        unpin()
+        configuration.pinOnScreen()
+        pinnedConfiguration = configuration
+    }
+
+    private fun unpin() {
+        pinnedConfiguration?.unpinFromScreen()
+        pinnedConfiguration = null
+    }
+
     private var presentationGeneration = 0
 
     /**
@@ -144,6 +162,7 @@ public class AdaptyFlowView @JvmOverloads constructor(
             presentationPending = false
             val generation = ++presentationGeneration
             val vm = viewModel ?: return@present
+            pin(flowConfiguration)
 
             fun pushData() {
                 runOnceWhenAttached {
@@ -188,7 +207,7 @@ public class AdaptyFlowView @JvmOverloads constructor(
             if (stateHandler.stateOwner !== flowConfiguration) {
                 vm.dataState.value = null
             }
-            val sdkEnvJson = SDKGlobals.buildSDKEnvJson(args.metaInfoRetriever, context, flowConfiguration.mode, flowConfiguration.locale, flowConfiguration.localizationId, flowConfiguration.isRtl)
+            val sdkEnvJson = SDKGlobals.buildSDKEnvJson(args.metaInfoRetriever, context, flowConfiguration.mode, flowConfiguration.formatLocale, flowConfiguration.locale, flowConfiguration.isRightToLeft)
             val mode = flowConfiguration.mode
             val sdkProductsJson = if (mode is FlowMode.Live)
                 SDKGlobals.buildStaticSDKProductsJson(mode.flow)
@@ -199,6 +218,7 @@ public class AdaptyFlowView @JvmOverloads constructor(
             }
         }
         presentation = present
+        presentedConfiguration = flowConfiguration
         presentationPending = !isAttachedToWindow
         runOnceWhenAttached(present)
         presentationRequest?.let { request ->
@@ -231,6 +251,7 @@ public class AdaptyFlowView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         log(VERBOSE) { "$LOG_PREFIX AdaptyFlowView (${hashCode()}) onAttachedToWindow" }
+        presentedConfiguration?.let(::pin)
         presentAgainIfReattached()
         super.onAttachedToWindow()
     }
@@ -246,6 +267,7 @@ public class AdaptyFlowView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         log(VERBOSE) { "$LOG_PREFIX AdaptyFlowView (${hashCode()}) onDetachedFromWindow" }
+        unpin()
         if (viewModelLazy.isInitialized() &&
             context.getActivityOrNull()?.isChangingConfigurations == true
         ) {

@@ -17,6 +17,7 @@ class CreateFlowViewArgs(
     val customAssets: AdaptyCustomAssets?,
     val productPurchaseParameters: Map<String, AdaptyPurchaseParameters>?,
     val enableSafeAreaPaddings: Boolean,
+    val startPayload: Map<String, Any?>?,
 )
 
 class LocalizationStrategyArgs(

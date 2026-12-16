@@ -87,10 +87,10 @@ internal class CacheRepository(
 
     private fun saveProfile(profile: ProfileDto) =
         profile.also {
+            saveData(PROFILE, profile)
             execute {
                 currentProfile.emit(profile)
             }
-            saveData(PROFILE, profile)
         }
 
     fun subscribeOnProfileChanges() =
@@ -304,6 +304,14 @@ internal class CacheRepository(
 
     fun getProfile() =
         getData(PROFILE, ProfileDto::class.java)
+
+    fun getProfileOfCurrentUser(): ProfileDto? {
+        val profile = getProfile() ?: return null
+        val profileCustomerUserId = profile.customerUserId ?: return profile
+        val currentCustomerUserId =
+            (cache.getAs<IdentityParams>(UNSYNCED_IDENTITY_PARAMS) ?: getIdentityParams())?.customerUserId
+        return profile.takeIf { profileCustomerUserId == currentCustomerUserId }
+    }
 
     fun getFallbackFileVariations(placementId: String): FallbackVariations? {
         val fallbackVariationsInfo = getFallbackFileMetaInfo() ?: return null

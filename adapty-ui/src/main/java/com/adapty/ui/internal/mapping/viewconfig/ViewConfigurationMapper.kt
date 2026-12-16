@@ -4,6 +4,7 @@
 package com.adapty.ui.internal.mapping.viewconfig
 
 import com.adapty.errors.AdaptyErrorCode
+import com.adapty.internal.utils.DEFAULT_PLACEMENT_LOCALE
 import com.adapty.internal.utils.InternalAdaptyApi
 import com.adapty.internal.utils.adaptyError
 import com.adapty.internal.utils.getAs
@@ -68,7 +69,6 @@ internal class ViewConfigurationMapper(
         const val DATA = "data"
         const val PAYWALL_BUILDER_ID = "paywall_builder_id"
         const val PAYWALL_BUILDER_CONFIG = "paywall_builder_config"
-        const val IS_HARD_PAYWALL = "is_hard_paywall"
         const val LANG = "lang"
         const val DEFAULT_LOCALIZATION = "default_localization"
         const val ASSETS = "assets"
@@ -126,8 +126,8 @@ internal class ViewConfigurationMapper(
         }
     }
 
-    fun map(data: JsonObject, flow: AdaptyFlow, localeId: String): FlowConfiguration {
-        return map(data, FlowMode.Live(flow), localeId)
+    fun map(data: JsonObject, flow: AdaptyFlow, layoutId: String, localeId: String): FlowConfiguration {
+        return map(data, FlowMode.Live(flow, layoutId), localeId)
     }
 
     fun map(data: JsonObject, mode: FlowMode, localeId: String? = null): FlowConfiguration {
@@ -173,11 +173,11 @@ internal class ViewConfigurationMapper(
         return FlowConfiguration(
             id = id,
             mode = mode,
-            isHard = config.getAs(IS_HARD_PAYWALL) ?: false,
-            isRtl = (resolvedLocalization ?: defaultLocalization)
+            locale = (resolvedLocalization ?: defaultLocalization)?.getAs<String>(ID)
+                ?: resolvedLocaleId ?: DEFAULT_PLACEMENT_LOCALE,
+            isRightToLeft = (resolvedLocalization ?: defaultLocalization)
                 ?.getAs<Boolean>("is_right_to_left") ?: false,
-            locale = converterLocale,
-            localizationId = (resolvedLocalization ?: defaultLocalization)?.getAs<String>(ID) ?: resolvedLocaleId,
+            formatLocale = converterLocale,
             assets = assets,
             texts = mapTexts(config, localesOrderedDesc),
             screens = mapScreens(normalized.screensConfig, assets, screenStateMap, uiElementFactory, normalized.templates),

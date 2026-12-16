@@ -8,6 +8,7 @@ import com.adapty.internal.data.models.ProfileDto
 import com.adapty.models.AdaptyExternalAttributionProvider
 import com.adapty.models.AdaptyProfile
 import com.adapty.models.AdaptySubscriptionBillingPlan
+import com.adapty.models.AdaptyVirtualCurrencyBalance
 import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -34,6 +35,7 @@ internal class ProfileMapper(
             }.orEmpty().immutableWithInterop(),
             customAttributes = dto.customAttributes.orEmpty().immutableWithInterop(),
             appliedExternalAttributionProviders = mapExternalAttributionProviders(dto.appliedExternalAttributionProviders),
+            virtualCurrencies = mapVirtualCurrencies(dto.virtualCurrencies),
             isTestUser = dto.isTestUser ?: false,
         )
 
@@ -88,6 +90,7 @@ internal class ProfileMapper(
             subscriptions = subscriptions.orEmpty().immutableWithInterop(),
             customAttributes = dto.customAttributes.orEmpty().immutableWithInterop(),
             appliedExternalAttributionProviders = mapExternalAttributionProviders(dto.appliedExternalAttributionProviders),
+            virtualCurrencies = mapVirtualCurrencies(dto.virtualCurrencies),
             isTestUser = dto.isTestUser ?: false,
         )
     }
@@ -95,6 +98,15 @@ internal class ProfileMapper(
     private fun mapExternalAttributionProviders(providers: List<String?>?) =
         providers?.mapNotNull { provider -> provider?.let(::AdaptyExternalAttributionProvider) }
             .orEmpty().immutableWithInterop()
+
+    private fun mapVirtualCurrencies(balances: Map<String, ProfileDto.VirtualCurrencyBalanceDto?>?) =
+        balances.orEmpty().mapValues { (currency, balance) ->
+            val available = balance?.available?.takeIf { it >= 0 } ?: throw AdaptyError(
+                message = "available in virtual currency $currency should be a non-negative integer, got ${balance?.available}",
+                adaptyErrorCode = AdaptyErrorCode.DECODING_FAILED
+            )
+            AdaptyVirtualCurrencyBalance(available)
+        }.immutableWithInterop()
 
     private val dateFormatter: DateFormat by lazy {
         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'000'Z", Locale.US).apply {

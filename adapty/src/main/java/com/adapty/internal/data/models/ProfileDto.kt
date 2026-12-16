@@ -25,6 +25,8 @@ internal class ProfileDto(
     val customAttributes: HashMap<String, Any>?,
     @SerializedName("applied_attribution_sources")
     val appliedExternalAttributionProviders: ArrayList<String>?,
+    @SerializedName("virtual_currencies")
+    val virtualCurrencies: HashMap<String, VirtualCurrencyBalanceDto?>? = null,
 ) {
 
     override fun equals(other: Any?): Boolean {
@@ -42,6 +44,7 @@ internal class ProfileDto(
         if (nonSubscriptions != other.nonSubscriptions) return false
         if (customAttributes != other.customAttributes) return false
         if (appliedExternalAttributionProviders != other.appliedExternalAttributionProviders) return false
+        if (virtualCurrencies != other.virtualCurrencies) return false
 
         return true
     }
@@ -56,6 +59,7 @@ internal class ProfileDto(
         result = 31 * result + (nonSubscriptions?.hashCode() ?: 0)
         result = 31 * result + (customAttributes?.hashCode() ?: 0)
         result = 31 * result + (appliedExternalAttributionProviders?.hashCode() ?: 0)
+        result = 31 * result + (virtualCurrencies?.hashCode() ?: 0)
         return result
     }
 
@@ -345,5 +349,22 @@ internal class ProfileDto(
             result = 31 * result + (isRefund?.hashCode() ?: 0)
             return result
         }
+    }
+
+    internal class VirtualCurrencyBalanceDto(
+        @SerializedName("available")
+        val available: Long?,
+    ) {
+
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (javaClass != other?.javaClass) return false
+
+            other as VirtualCurrencyBalanceDto
+
+            return available == other.available
+        }
+
+        override fun hashCode(): Int = available?.hashCode() ?: 0
     }
 }

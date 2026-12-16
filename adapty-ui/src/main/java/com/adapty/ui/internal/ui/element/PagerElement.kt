@@ -75,7 +75,7 @@ import com.adapty.ui.internal.ui.attributes.verticalSumOrDefault
 import com.adapty.ui.internal.ui.marginsOrSkip
 import com.adapty.ui.internal.ui.resolveAssets
 import com.adapty.ui.internal.script.get
-import com.adapty.ui.internal.script.toJsInt
+import com.adapty.ui.internal.script.toJsInt32
 import com.adapty.ui.internal.store.Message
 import com.adapty.ui.internal.ui.LocalKeepPagesComposed
 import com.adapty.ui.internal.ui.LocalScreenInstance
@@ -131,7 +131,7 @@ public class PagerElement internal constructor(
     ) {
         val pages = content
         val bindingPage = if (pageIndex != null) {
-            resolveState()[pageIndex].toJsInt()
+            resolveState()[pageIndex].toJsInt32()
                 ?.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
         } else {
             null

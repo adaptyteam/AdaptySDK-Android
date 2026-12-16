@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import com.adapty.internal.utils.InternalAdaptyApi
 import com.adapty.ui.AdaptyUI.FlowConfiguration.Asset
 import com.adapty.ui.internal.script.get
+import com.adapty.ui.internal.script.toJsStringValue
 import com.adapty.ui.internal.ui.attributes.toComposeFill
 import com.adapty.ui.internal.ui.resolveAssets
 import com.adapty.ui.internal.ui.resolveState
@@ -70,15 +71,8 @@ internal fun VisualValue.resolveColorFilter(): ColorFilter? {
 public fun StringSource.resolve(): String? {
     return when (this) {
         is StringSource.Value -> value
-        is StringSource.Binding -> resolveState()[this]?.toBindingString()
+        is StringSource.Binding -> resolveState()[this].toJsStringValue()
     }
-}
-
-internal fun Any.toBindingString(): String? = when (this) {
-    is String -> this
-    is Number -> toDouble().toJsString()
-    is Boolean -> toString()
-    else -> null
 }
 
 @InternalAdaptyApi

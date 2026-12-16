@@ -30,6 +30,8 @@ internal class CacheFileManager(
 
     fun getSize(file: File) = runCatching { Os.lstat(file.absolutePath).st_size }.getOrDefault(0L)
 
+    fun getTotalSize(dir: File) = dir.listFiles()?.sumOf { file -> getSize(file) } ?: 0L
+
     fun isOlderThan(age: TimeInterval, file: File): Boolean {
         val currentMillis = System.currentTimeMillis()
         val lastModifiedAt = getLastModifiedAt(file)
@@ -37,8 +39,7 @@ internal class CacheFileManager(
         return (currentMillis - lastModifiedAt) > age.duration.inWholeMilliseconds
     }
 
-    private fun getLastModifiedAt(file: File) =
-        runCatching { Os.lstat(file.absolutePath).st_mtime }.getOrDefault(0L)
+    private fun getLastModifiedAt(file: File) = file.lastModified()
 
     private companion object {
         const val CACHE_FOLDER = "AdaptyUI"

@@ -20,9 +20,11 @@ internal object JsLiteralWriter {
 
     fun write(value: Any?): String = buildString { appendValue(value, 0, newAncestors()) }
 
+    fun writeJson(value: Any?): String = buildString { appendValue(value, 0, newAncestors(), json = true) }
+
     private fun newAncestors(): MutableSet<Any> = Collections.newSetFromMap(IdentityHashMap())
 
-    private fun StringBuilder.appendValue(value: Any?, depth: Int, ancestors: MutableSet<Any>) {
+    private fun StringBuilder.appendValue(value: Any?, depth: Int, ancestors: MutableSet<Any>, json: Boolean = false) {
         if (depth > MAX_DEPTH) {
             append("null")
             return
@@ -32,8 +34,8 @@ internal object JsLiteralWriter {
             is String -> appendString(value)
             is Boolean -> append(value)
             is Int, is Long, is Short, is Byte -> append(value)
-            is Double -> appendDouble(value)
-            is Number -> appendDouble(value.toDouble())
+            is Double -> appendDouble(value, json)
+            is Number -> appendDouble(value.toDouble(), json)
             is Map<*, *> -> appendCollection(value, depth, ancestors) {
                 if (value.keys.any { it !is String }) {
                     append("null")
@@ -41,22 +43,22 @@ internal object JsLiteralWriter {
                     append('{')
                     value.entries.forEachIndexed { index, (key, item) ->
                         if (index > 0) append(',')
-                        appendKey(key as String)
+                        if (json) appendString(key as String) else appendKey(key as String)
                         append(':')
-                        appendValue(item, depth + 1, ancestors)
+                        appendValue(item, depth + 1, ancestors, json)
                     }
                     append('}')
                 }
             }
-            is List<*> -> appendCollection(value, depth, ancestors) { appendArray(value, depth, ancestors) }
-            is Array<*> -> appendCollection(value, depth, ancestors) { appendArray(value.asList(), depth, ancestors) }
-            is IntArray -> appendArray(value.asList(), depth, ancestors)
-            is LongArray -> appendArray(value.asList(), depth, ancestors)
-            is ShortArray -> appendArray(value.asList(), depth, ancestors)
-            is ByteArray -> appendArray(value.asList(), depth, ancestors)
-            is DoubleArray -> appendArray(value.asList(), depth, ancestors)
-            is FloatArray -> appendArray(value.asList(), depth, ancestors)
-            is BooleanArray -> appendArray(value.asList(), depth, ancestors)
+            is List<*> -> appendCollection(value, depth, ancestors) { appendArray(value, depth, ancestors, json) }
+            is Array<*> -> appendCollection(value, depth, ancestors) { appendArray(value.asList(), depth, ancestors, json) }
+            is IntArray -> appendArray(value.asList(), depth, ancestors, json)
+            is LongArray -> appendArray(value.asList(), depth, ancestors, json)
+            is ShortArray -> appendArray(value.asList(), depth, ancestors, json)
+            is ByteArray -> appendArray(value.asList(), depth, ancestors, json)
+            is DoubleArray -> appendArray(value.asList(), depth, ancestors, json)
+            is FloatArray -> appendArray(value.asList(), depth, ancestors, json)
+            is BooleanArray -> appendArray(value.asList(), depth, ancestors, json)
             else -> append("null")
         }
     }
@@ -75,17 +77,18 @@ internal object JsLiteralWriter {
         ancestors.remove(value)
     }
 
-    private fun StringBuilder.appendArray(items: List<*>, depth: Int, ancestors: MutableSet<Any>) {
+    private fun StringBuilder.appendArray(items: List<*>, depth: Int, ancestors: MutableSet<Any>, json: Boolean) {
         append('[')
         items.forEachIndexed { index, item ->
             if (index > 0) append(',')
-            appendValue(item, depth + 1, ancestors)
+            appendValue(item, depth + 1, ancestors, json)
         }
         append(']')
     }
 
-    private fun StringBuilder.appendDouble(value: Double) {
+    private fun StringBuilder.appendDouble(value: Double, json: Boolean) {
         when {
+            json && !value.isFinite() -> append("null")
             value.isNaN() -> append("NaN")
             value == Double.POSITIVE_INFINITY -> append("Infinity")
             value == Double.NEGATIVE_INFINITY -> append("-Infinity")

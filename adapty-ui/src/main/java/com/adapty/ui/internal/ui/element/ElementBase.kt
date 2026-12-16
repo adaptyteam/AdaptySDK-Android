@@ -23,6 +23,7 @@ import com.adapty.internal.utils.InternalAdaptyApi
 import com.adapty.ui.AdaptyUI.FlowConfiguration.Asset
 import com.adapty.ui.internal.mapping.element.Assets
 import com.adapty.ui.internal.script.StateAccessor
+import com.adapty.ui.internal.script.toJsBoolean
 import com.adapty.ui.internal.text.StringId
 import com.adapty.ui.internal.text.StringWrapper
 import com.adapty.ui.internal.ui.attributes.Animation
@@ -309,7 +310,7 @@ private fun uiEnabledGatedContent(
     val uiEnabledBinding = baseProps.uiEnabled
     val parentEnabled = com.adapty.ui.internal.ui.LocalUiEnabled.current
     val selfEnabled = if (uiEnabledBinding != null) {
-        com.adapty.ui.internal.ui.resolveState()[uiEnabledBinding] as? Boolean ?: true
+        com.adapty.ui.internal.ui.resolveState()[uiEnabledBinding].toJsBoolean() ?: true
     } else true
     val visible = if (baseProps.hasOpacityAnimation()) {
         val alpha = rememberOpacityProvider(baseProps).alpha

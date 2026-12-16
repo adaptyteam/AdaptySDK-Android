@@ -209,7 +209,7 @@ internal class FlowViewModel(
     @Composable
     fun resolveText(stringId: StringId, textAttrs: Attributes?): com.adapty.ui.internal.text.StringWrapper? {
         val s = state ?: return null
-        return textResolver.resolve(stringId, textAttrs, s.texts.items, s.products.items, s.assets.items, s.config.viewConfig.locale)
+        return textResolver.resolve(stringId, textAttrs, s.texts.items, s.products.items, s.assets.items, s.config.viewConfig.formatLocale)
     }
 
     @Composable
@@ -220,8 +220,8 @@ internal class FlowViewModel(
         products: Map<String, AdaptyPaywallProduct>,
         assets: Map<String, AdaptyUI.FlowConfiguration.Asset>,
     ): com.adapty.ui.internal.text.StringWrapper? {
-        val locale = state?.config?.viewConfig?.locale
-            ?: dataState.value?.viewConfig?.locale
+        val locale = state?.config?.viewConfig?.formatLocale
+            ?: dataState.value?.viewConfig?.formatLocale
             ?: Locale.getDefault()
         return textResolver.resolve(stringId, textAttrs, texts, products, assets, locale)
     }

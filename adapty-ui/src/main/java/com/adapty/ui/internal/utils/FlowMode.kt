@@ -8,7 +8,7 @@ internal sealed class FlowMode {
 
     abstract val placementId: String
 
-    class Live(val flow: AdaptyFlow) : FlowMode() {
+    class Live(val flow: AdaptyFlow, val layoutId: String) : FlowMode() {
         override val placementId: String get() = flow.placement.id
     }
     

@@ -2,11 +2,15 @@ package com.adapty.internal.utils
 
 import com.adapty.errors.AdaptyError
 import com.adapty.errors.AdaptyErrorCode
+import com.adapty.internal.di.Dependencies
+import com.adapty.internal.domain.ProfileInteractor
 import com.adapty.internal.domain.models.BackendProduct
 import com.adapty.models.AdaptyFlow
+import com.adapty.models.AdaptyProfile
 import com.adapty.utils.AdaptyLogLevel
 import com.adapty.utils.AdaptyResult
 import com.adapty.utils.ImmutableList
+import kotlinx.coroutines.flow.Flow
 
 @RequiresOptIn(
     level = RequiresOptIn.Level.ERROR,
@@ -69,3 +73,17 @@ public fun extractProducts(flow: AdaptyFlow): List<BackendProduct> =
 @JvmSynthetic @InternalAdaptyApi
 public fun errorCodeFromNetwork(responseCode: Int): AdaptyErrorCode =
     AdaptyErrorCode.fromNetwork(responseCode)
+
+/**
+ * @suppress
+ */
+@JvmSynthetic @InternalAdaptyApi
+public fun profileUpdates(): Flow<AdaptyProfile> =
+    Dependencies.injectInternal<ProfileInteractor>().subscribeOnProfileChanges(withCachedProfile = true)
+
+/**
+ * @suppress
+ */
+@JvmSynthetic @InternalAdaptyApi
+public fun profileLatest(): AdaptyProfile? =
+    Dependencies.injectInternal<ProfileInteractor>().getLatestProfileOfCurrentUser()

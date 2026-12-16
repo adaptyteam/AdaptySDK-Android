@@ -256,6 +256,9 @@ internal object SDKGlobals {
         return buildJsonObject(phasePairs)
     }
 
+    fun buildVirtualCurrenciesLiteral(balances: Map<String, Long>?): String =
+        JsLiteralWriter.write(balances.orEmpty().mapValues { (_, available) -> mapOf("available" to available) })
+
     private class RawJson(val json: String)
 
     private fun buildJsonObject(pairs: List<Pair<String, Any?>>): String {

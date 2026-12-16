@@ -10,6 +10,7 @@ import com.adapty.internal.utils.*
 import com.adapty.models.AdaptyIntegrationIdentifier
 import com.adapty.models.AdaptyProfile
 import com.adapty.models.AdaptyProfileParameters
+import com.adapty.utils.AdaptyLogLevel.Companion.ERROR
 import kotlinx.coroutines.flow.*
 
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
@@ -149,17 +150,44 @@ internal class ProfileInteractor(
                 cacheRepository.saveCrossPlacementInfo(crossPlacementInfo)
             }
 
-    fun subscribeOnProfileChanges() =
-        if (allowLocalPAL) {
-            cacheRepository.subscribeOnProfileChanges()
+    fun subscribeOnProfileChanges(withCachedProfile: Boolean = false): Flow<AdaptyProfile> {
+        val profiles = cacheRepository.subscribeOnProfileChanges()
+            .let { changes ->
+                if (withCachedProfile)
+                    changes.onSubscription { cacheRepository.getProfileOfCurrentUser()?.let { emit(it) } }
+                else
+                    changes
+            }
+        return if (allowLocalPAL) {
+            profiles
                 .mapWithLocalPAL(offlineProfileManager::getLocalPAL) { profile, localPALData ->
-                    profileMapper.map(profile, localPALData)
+                    mapOrSkip(profile) { profileMapper.map(profile, localPALData) }
                 }
         } else {
-            cacheRepository.subscribeOnProfileChanges()
-                .map { profileMapper.map(it) }
+            profiles
+                .map { profile -> mapOrSkip(profile) { profileMapper.map(profile) } }
         }
+            .filterNotNull()
             .distinctUntilChanged()
+    }
+
+    fun getLatestProfileOfCurrentUser(): AdaptyProfile? {
+        val dto = cacheRepository.getProfileOfCurrentUser() ?: return null
+        return try {
+            profileMapper.map(dto)
+        } catch (e: Throwable) {
+            Logger.log(ERROR) { "Cached profile ${dto.profileId} can't be read: ${e.localizedMessage}" }
+            null
+        }
+    }
+
+    private inline fun mapOrSkip(profile: ProfileDto, map: () -> AdaptyProfile): AdaptyProfile? =
+        try {
+            map()
+        } catch (e: Exception) {
+            Logger.log(ERROR) { "profile ${profile.profileId} skipped: ${e.localizedMessage}" }
+            null
+        }
 
     fun subscribeOnEventsForStartRequests() =
         cacheRepository.subscribeOnProfileChanges()

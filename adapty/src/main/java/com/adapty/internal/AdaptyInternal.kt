@@ -432,7 +432,7 @@ internal class AdaptyInternal(
         customLayoutId: String?,
         deviceInfoOverride: DeviceInfo?,
         resolveRequestLocale: suspend (locales: List<String>, defaultLocale: String?) -> String?,
-        transform: suspend (Map<String, Any>, FlowRequestLocale) -> T,
+        transform: suspend (rawConfig: Map<String, Any>, requestLocale: FlowRequestLocale, layoutId: String) -> T,
         callback: ResultCallback<T>,
     ) {
         val requestEvent = SDKMethodRequestData.create("get_flow_builder")
@@ -453,9 +453,9 @@ internal class AdaptyInternal(
         execute {
             flowInteractor
                 .getViewConfiguration(flow, loadTimeout.coerceAtLeast(MIN_PLACEMENT_TIMEOUT).toMillis(), customLayoutId, deviceInfoOverride, resolveRequestLocale)
-                .map { (rawConfig, requestLocale) ->
+                .map { (rawConfig, requestLocale, layoutId) ->
                     adaptyUiAccessor.preloadMedia(rawConfig)
-                    transform(rawConfig, requestLocale)
+                    transform(rawConfig, requestLocale, layoutId)
                 }
                 .onSingleResult { result ->
                     analyticsTracker.trackSystemEvent(
@@ -484,6 +484,7 @@ internal class AdaptyInternal(
     fun logFlowEvent(
         flow: AdaptyFlow,
         versionId: String,
+        layoutId: String,
         eventProperties: Map<String, Any>,
         callback: ErrorCallback?,
     ) {
@@ -492,6 +493,7 @@ internal class AdaptyInternal(
             mutableMapOf<String, Any>(
                 "variation_id" to flow.variationId,
                 "flow_version_id" to versionId,
+                "flow_layout_id" to layoutId,
                 "event_properties" to eventProperties,
             ),
             completion = callback,

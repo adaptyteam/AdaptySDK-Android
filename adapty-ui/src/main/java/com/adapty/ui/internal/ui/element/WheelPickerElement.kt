@@ -14,6 +14,9 @@ import com.adapty.internal.utils.InternalAdaptyApi
 import com.adapty.ui.AdaptyUI.FlowConfiguration.Asset
 import com.adapty.ui.internal.mapping.element.Assets
 import com.adapty.ui.internal.script.get
+import com.adapty.ui.internal.script.toJsBoolean
+import com.adapty.ui.internal.script.toJsNumber
+import com.adapty.ui.internal.script.toJsStringValue
 import com.adapty.ui.internal.store.Message
 import com.adapty.ui.internal.text.ComposeTextAttrs
 import com.adapty.ui.internal.text.StringId
@@ -142,8 +145,7 @@ private fun WheelPickerContent(
     if (items.isEmpty()) return
 
     val currentBindingValue = state[element.value]
-    val currentIndex = items.indexOfFirst { matchesValue(it.value, currentBindingValue) }
-        .let { if (it < 0) 0 else it }
+    val currentIndex = selectedIndex(items, currentBindingValue)
 
     val textAttrs = element.textAttributes?.let { ComposeTextAttrs.from(it, assets) }
     val textColor = textAttrs?.textColor ?: WheelColumnDefaults.TextColor
@@ -226,11 +228,20 @@ private fun resolveItemLabel(
     return resolveTextFn(modifiedStringId, null)?.toPlainString()
 }
 
-private fun matchesValue(itemValue: Any, bindingValue: Any?): Boolean {
-    if (bindingValue == null) return false
-    if (itemValue == bindingValue) return true
-    if (itemValue is Number && bindingValue is Number) {
-        return itemValue.toDouble() == bindingValue.toDouble()
+private fun selectedIndex(items: List<WheelPickerItem>, bindingValue: Any?): Int {
+    val index = when (items.first().value) {
+        is Boolean -> {
+            val current = bindingValue.toJsBoolean() ?: false
+            items.indexOfFirst { it.value == current }
+        }
+        is String -> {
+            val current = bindingValue.toJsStringValue()
+            items.indexOfFirst { it.value == current }
+        }
+        else -> {
+            val current = bindingValue.toJsNumber()
+            items.indexOfFirst { (it.value as? Number)?.toDouble() == current }
+        }
     }
-    return itemValue.toString() == bindingValue.toString()
+    return index.coerceAtLeast(0)
 }

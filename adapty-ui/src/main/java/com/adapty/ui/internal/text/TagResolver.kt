@@ -3,6 +3,10 @@
 package com.adapty.ui.internal.text
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.adapty.internal.utils.InternalAdaptyApi
 import com.adapty.internal.utils.PriceFormatter
 import com.adapty.models.AdaptyPaywallProduct
@@ -17,15 +21,20 @@ import com.adapty.ui.AdaptyUI
 import com.adapty.ui.AdaptyUI.FlowConfiguration.RichText
 import com.adapty.ui.internal.mapping.element.Assets
 import com.adapty.ui.internal.mapping.element.Products
+import com.adapty.ui.internal.script.toJsStringValue
 import com.adapty.ui.internal.ui.element.BaseTextElement.Attributes
+import com.adapty.ui.internal.utils.LOG_PREFIX
 import com.adapty.ui.internal.utils.firstDiscountOfferOrNull
-import com.adapty.ui.internal.utils.toJsString
+import com.adapty.ui.internal.utils.log
 import com.adapty.ui.listeners.AdaptyUiTagResolver
+import com.adapty.utils.AdaptyLogLevel.Companion.VERBOSE
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.NumberFormat
 import java.util.Currency
 import java.util.Locale
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 internal enum class MissingTagKind { UNKNOWN_TAG, EMPTY_VARIABLE }
 
@@ -36,6 +45,8 @@ internal class TagResolver(
     private val locale: Locale = Locale.getDefault(),
     private val missingTagHandler: ((tag: String, kind: MissingTagKind) -> String?)? = null,
 ) {
+
+    var virtualCurrencies: StateFlow<Map<String, Long>?> by mutableStateOf(NO_VIRTUAL_CURRENCIES)
 
     @Composable
     fun tryResolveInlineTag(
@@ -50,8 +61,8 @@ internal class TagResolver(
         if ((source is TagValueSource.Literal) != literalOnly) return null
         val text = source.resolve()?.let { rawValue ->
             val skipConverter = source is TagValueSource.Binding && rawValue is String
-            val converter = if (skipConverter) null else resolveConverter(item, source.defaultConverter)
-            if (converter != null) converter.format(rawValue, locale) else rawValue.toTagString()
+            val converter = if (skipConverter) null else resolveConverter(item, source.defaultConverter, locale)
+            if (converter != null) converter.format(rawValue) else rawValue.toJsStringValue()
         } ?: run {
             val kind = if (source is TagValueSource.Binding) MissingTagKind.EMPTY_VARIABLE else MissingTagKind.UNKNOWN_TAG
             missingTagHandler?.invoke(item.tag, kind)
@@ -59,9 +70,12 @@ internal class TagResolver(
         return StringWrapper.Str(text, item.attrs?.let { ComposeTextAttrs.from(it, textElementAttrs, assets) }, item.actions)
     }
 
+    private val converters = HashMap<Pair<ConverterSpec, Locale>, TagConverter?>()
+
     private fun resolveConverter(
         item: RichText.Item.Tag,
         defaultConverter: ConverterSpec?,
+        locale: Locale,
     ): TagConverter? {
         val name = item.converterName ?: defaultConverter?.name ?: return null
         val params = if (item.converterName != null) {
@@ -69,7 +83,8 @@ internal class TagResolver(
         } else {
             mergeParams(defaultConverter?.params, item.converterParams)
         }
-        return TagConverter.fromJson(ConverterSpec(name, params))
+        val key = ConverterSpec(name, params) to locale
+        return converters.getOrPut(key) { TagConverter.fromJson(key.first, locale) }
     }
 
     private fun mergeParams(
@@ -235,6 +250,21 @@ internal class TagResolver(
     }
 
     @Composable
+    fun tryResolveVirtualCurrencyTag(
+        item: RichText.Item.Tag,
+        textElementAttrs: Attributes?,
+        assets: Assets,
+        locale: Locale,
+        ignoreMissingCustomTag: Boolean,
+    ): StringWrapper.Str? {
+        val tag = VirtualCurrencyTag.parse(item.tag) ?: return null
+        val balances by virtualCurrencies.collectAsState()
+        val text = tag.text(item, balances) { resolveConverter(item, null, locale) }
+            ?: return tryResolveMissingTag(item, textElementAttrs, assets, ignoreMissingCustomTag)
+        return StringWrapper.Str(text, item.attrs?.let { ComposeTextAttrs.from(it, textElementAttrs, assets) }, item.actions)
+    }
+
+    @Composable
     fun tryResolveCustomTagOrNull(
         item: RichText.Item.Tag,
         textElementAttrs: Attributes?,
@@ -260,18 +290,34 @@ internal class TagResolver(
     }
 }
 
-internal fun AdaptyUI.FlowConfiguration.TextItem.toPlainText(customTagResolver: AdaptyUiTagResolver): String? =
-    value.toPlainText(customTagResolver, ignoreMissingCustomTag = fallback == null)
-        ?: fallback?.toPlainText(customTagResolver, ignoreMissingCustomTag = true)
+internal fun AdaptyUI.FlowConfiguration.TextItem.toPlainText(
+    customTagResolver: AdaptyUiTagResolver,
+    locale: Locale,
+    virtualCurrencies: Map<String, Long>?,
+): String? =
+    value.toPlainText(customTagResolver, locale, virtualCurrencies, ignoreMissingCustomTag = fallback == null)
+        ?: fallback?.toPlainText(customTagResolver, locale, virtualCurrencies, ignoreMissingCustomTag = true)
 
-private fun RichText.toPlainText(customTagResolver: AdaptyUiTagResolver, ignoreMissingCustomTag: Boolean): String? {
+private fun RichText.toPlainText(
+    customTagResolver: AdaptyUiTagResolver,
+    locale: Locale,
+    virtualCurrencies: Map<String, Long>?,
+    ignoreMissingCustomTag: Boolean,
+): String? {
     val result = StringBuilder()
     for (item in items) {
         when (item) {
             is RichText.Item.Text -> result.append(item.text)
             is RichText.Item.Image -> Unit
             is RichText.Item.Tag -> {
-                val replacement = customTagResolver.replacement(item.tag)
+                val virtualCurrencyTag = VirtualCurrencyTag.parse(item.tag)
+                val replacement = if (virtualCurrencyTag != null) {
+                    virtualCurrencyTag.text(item, virtualCurrencies) {
+                        item.converterName?.let { TagConverter.fromJson(ConverterSpec(it, item.converterParams), locale) }
+                    }
+                } else {
+                    customTagResolver.replacement(item.tag)
+                }
                 when {
                     replacement != null -> result.append(replacement)
                     item.tag in ProductTags.all -> return null
@@ -283,11 +329,22 @@ private fun RichText.toPlainText(customTagResolver: AdaptyUiTagResolver, ignoreM
     return result.toString().takeIf { it.isNotEmpty() }
 }
 
-private fun Any.toTagString(): String? = when (this) {
-    is String -> this
-    is Number -> toDouble().toJsString()
-    is Boolean -> toString()
-    else -> null
+private fun VirtualCurrencyTag.text(
+    item: RichText.Item.Tag,
+    balances: Map<String, Long>?,
+    converter: () -> TagConverter?,
+): String? {
+    val value = value(balances) ?: run {
+        val reason = when {
+            field == null -> "unknown field"
+            balances == null -> "virtual currencies unknown"
+            else -> "no such virtual currency"
+        }
+        log(VERBOSE) { "$LOG_PREFIX tag ${item.tag} unresolved: $reason" }
+        return null
+    }
+    val tagConverter = converter()
+    return if (tagConverter != null) tagConverter.format(value) else value.toString()
 }
 
 private object ProductTags {
@@ -345,3 +402,5 @@ private object ProductTags {
         offerPricePerYear,
     )
 }
+
+private val NO_VIRTUAL_CURRENCIES: StateFlow<Map<String, Long>?> = MutableStateFlow(null)

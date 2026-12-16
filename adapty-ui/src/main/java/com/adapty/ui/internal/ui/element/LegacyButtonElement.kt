@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.adapty.internal.utils.InternalAdaptyApi
+import com.adapty.ui.internal.script.toJsBoolean
 import com.adapty.ui.internal.store.Message
 import com.adapty.ui.internal.ui.buttonPressDim
 import com.adapty.ui.internal.ui.rememberOpacityProvider
@@ -38,7 +39,7 @@ public class LegacyButtonElement internal constructor(
         val item = when {
             selected == null || isSelected == null -> normal
             else -> {
-                val isSelected = state[isSelected] as? Boolean ?: false
+                val isSelected = state[isSelected].toJsBoolean() ?: false
                 if (isSelected) selected else normal
             }
         }

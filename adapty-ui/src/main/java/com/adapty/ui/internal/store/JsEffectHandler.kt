@@ -192,6 +192,8 @@ internal fun Effect.SendSDKEvent.jsEventFields(): Map<String, Any?> = when (val 
         mapOf("id" to effect.id, "name" to "willRestorePurchases")
     is Effect.SendSDKEvent.DidRestorePurchases ->
         mapOf("id" to effect.id, "name" to "didRestorePurchases", "result" to effect.result)
+    is Effect.SendSDKEvent.ProfileDidChange ->
+        mapOf("id" to effect.id, "name" to "profileDidChange")
     is Effect.SendSDKEvent.AppMessage -> when (val source = effect.source) {
         is Effect.SendSDKEvent.AppMessage.Source.Application ->
             mapOf("id" to effect.id, "name" to "applicationMsg", "payload" to effect.payload)

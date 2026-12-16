@@ -17,6 +17,7 @@ internal class CreateFlowViewArgsTypeAdapterFactory :
         const val LOCALIZATION_STRATEGY = "localization_strategy"
         const val RESOLVER = "resolver"
         const val CUSTOM_ID = "custom_id"
+        const val START_PAYLOAD = "start_payload"
     }
 
     override fun read(
@@ -28,6 +29,7 @@ internal class CreateFlowViewArgsTypeAdapterFactory :
 
         validatePreferredLocales(jsonObject.get(PREFERRED_LOCALES))
         validateLocalizationStrategy(jsonObject.get(LOCALIZATION_STRATEGY))
+        validateStartPayload(jsonObject.get(START_PAYLOAD))
 
         if (!jsonObject.has(PRELOAD_PRODUCTS))
             jsonObject.addProperty(PRELOAD_PRODUCTS, false)
@@ -42,6 +44,11 @@ internal class CreateFlowViewArgsTypeAdapterFactory :
             ?: throw JsonParseException("$PREFERRED_LOCALES must be an array")
         if (!array.all { it.isJsonPrimitive && it.asJsonPrimitive.isString })
             throw JsonParseException("$PREFERRED_LOCALES must contain only strings")
+    }
+
+    private fun validateStartPayload(element: JsonElement?) {
+        if (element != null && !element.isJsonNull && !element.isJsonObject)
+            throw JsonParseException("$START_PAYLOAD must be an object")
     }
 
     private fun validateLocalizationStrategy(element: JsonElement?) {

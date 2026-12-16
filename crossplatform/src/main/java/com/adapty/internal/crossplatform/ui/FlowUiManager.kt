@@ -239,6 +239,7 @@ internal class FlowUiManager(
                 localizationStrategy = localizationStrategy(createFlowViewArgs),
                 loadTimeout = createFlowViewArgs.loadTimeout ?: DEFAULT_PLACEMENT_TIMEOUT,
                 customLayoutId = createFlowViewArgs.customLayoutId,
+                startPayload = createFlowViewArgs.startPayload,
             ) { viewConfigResult ->
                 if (!isCurrentSetup()) return@getFlowConfiguration
                 when (viewConfigResult) {
@@ -314,7 +315,7 @@ internal class FlowUiManager(
             viewConfig,
             products,
             createFlowViewArgs,
-            AdaptyUiFlowView(createFlowViewArgs.flow, id, locale = viewConfig.localizationId),
+            AdaptyUiFlowView(createFlowViewArgs.flow, id, locale = viewConfig.locale),
         )
         val eventListener = newFlowEventListener(
             uiData,

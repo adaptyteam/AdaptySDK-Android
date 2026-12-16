@@ -24,8 +24,10 @@ import com.adapty.ui.R
 import com.adapty.ui.internal.mapping.element.Assets
 import com.adapty.ui.internal.script.FlowStateHandlers
 import com.adapty.ui.internal.script.JsLiteralWriter
+import com.adapty.ui.internal.script.SDKGlobals
 import com.adapty.ui.internal.script.StateAccessor
 import com.adapty.ui.internal.script.StateHandler
+import com.adapty.ui.internal.store.deliverHeldAppMessages
 import com.adapty.utils.AdaptyLogLevel
 import com.adapty.utils.AdaptyLogLevel.Companion.ERROR
 import com.adapty.utils.AdaptyLogLevel.Companion.VERBOSE
@@ -153,8 +155,17 @@ internal fun FlowStateHandlers.requestPresentation(
 ): CompletableJob {
     val request = Job()
     viewConfiguration.runtimeState.stateHandlers = this
+    viewConfiguration.runtimeState.presented = true
     viewConfiguration.runtimeState.presentationRequest.set(request)
     return request
+}
+
+internal fun AdaptyUI.FlowConfiguration.pinOnScreen() {
+    runtimeState.onScreenPins.incrementAndGet()
+}
+
+internal fun AdaptyUI.FlowConfiguration.unpinFromScreen() {
+    runtimeState.onScreenPins.updateAndGet { (it - 1).coerceAtLeast(0) }
 }
 
 internal fun AdaptyUI.FlowConfiguration.completePresentationRequest(request: CompletableJob) {
@@ -166,20 +177,38 @@ internal fun FlowStateHandlers.initializeFlowStateAsync(
     viewConfiguration: AdaptyUI.FlowConfiguration,
     sdkEnvJson: String,
     sdkProductsJson: String,
+    presentation: Boolean = true,
     callback: () -> Unit,
 ) {
     val initialization = Job()
     viewConfiguration.runtimeState.stateHandlers = this
+    if (presentation) viewConfiguration.runtimeState.presented = true
     val slot = viewConfiguration.runtimeState.initialization
-    slot.set(initialization)
+    val previous = slot.getAndSet(initialization)
     viewConfiguration.runtimeState.presentationRequest.getAndSet(null)?.complete()
     suspend {
+        previous?.join()
         initialize(viewConfiguration, sdkEnvJson, sdkProductsJson)
     }.startCoroutine(Continuation(EmptyCoroutineContext) {
         slot.compareAndSet(initialization, null)
         initialization.complete()
+        deliverHeldAppMessages(viewConfiguration, this)
         callback()
     })
+}
+
+internal fun FlowStateHandlers.startFlowStateAtConfiguration(
+    viewConfiguration: AdaptyUI.FlowConfiguration,
+    sdkEnvJson: String,
+) {
+    val mode = viewConfiguration.mode
+    val sdkProductsJson = if (mode is FlowMode.Live)
+        SDKGlobals.buildStaticSDKProductsJson(mode.flow)
+    else
+        SDKGlobals.buildSDKProductsJson(emptyMap())
+    initializeFlowStateAsync(viewConfiguration, sdkEnvJson, sdkProductsJson, presentation = false) {
+        log(VERBOSE) { "$LOG_PREFIX startFlowStateAtConfiguration: ${viewConfiguration.id} started" }
+    }
 }
 
 internal suspend fun StateHandler.initializeFlowState(
@@ -205,7 +234,8 @@ internal suspend fun StateHandler.initializeFlowState(
     val snapshot = viewConfiguration.runtimeState.jsSnapshot
     val restoring = snapshot != null && viewConfiguration.runtimeState.restorableNavigation != null
     reset()
-    injectSDKGlobals(sdkEnvJson, sdkProductsJson)
+    injectSDKGlobals(sdkEnvJson, sdkProductsJson, viewConfiguration.startPayload)
+    val injectedVirtualCurrencies = injectVirtualCurrencies(viewConfiguration)
     if (restoring) setActionsSuppressed(true)
     loadScript(viewConfiguration.initialScript)
     if (sdkProductsJson != "{}") sendProductsLoaded()
@@ -215,6 +245,15 @@ internal suspend fun StateHandler.initializeFlowState(
     }
     if (restoring) setActionsSuppressed(false)
     stateOwner = viewConfiguration
+    catchUpVirtualCurrencies(viewConfiguration, injectedVirtualCurrencies)
+}
+
+internal suspend fun StateHandler.injectVirtualCurrencies(config: AdaptyUI.FlowConfiguration): Map<String, Long>? =
+    config.runtimeState.profileCache.virtualCurrencies.value.also { updateVirtualCurrencies(it) }
+
+internal suspend fun StateHandler.catchUpVirtualCurrencies(config: AdaptyUI.FlowConfiguration, injected: Map<String, Long>?) {
+    val current = config.runtimeState.profileCache.virtualCurrencies.value
+    if (current != injected) updateVirtualCurrencies(current)
 }
 
 internal suspend fun StateHandler.sendProductsLoaded() {

@@ -372,6 +372,29 @@ internal class JSStateMachine(
                 }
             }
 
+            // SDK.getVirtualCurrencyBalance(s): synchronous, so they read the balances the SDK
+            // keeps in __adapty_virtual_currencies__ (a call to native returns no value).
+            // Not gated below: getters have no side effects. Each call returns new objects.
+            var __adapty_virtual_currencies__ = {};
+            SDK.getVirtualCurrencyBalance = function(params) {
+                var currency = params ? params.currency : undefined;
+                if (typeof currency !== 'string') {
+                    SDK.log({ message: 'SDK.getVirtualCurrencyBalance: required parameter "currency" is missing', level: 'ERROR' });
+                    return undefined;
+                }
+                if (!Object.prototype.hasOwnProperty.call(__adapty_virtual_currencies__, currency)) return undefined;
+                return { available: __adapty_virtual_currencies__[currency].available };
+            };
+            SDK.getVirtualCurrencyBalances = function() {
+                var result = {};
+                for (var id in __adapty_virtual_currencies__) {
+                    if (Object.prototype.hasOwnProperty.call(__adapty_virtual_currencies__, id)) {
+                        result[id] = { available: __adapty_virtual_currencies__[id].available };
+                    }
+                }
+                return result;
+            };
+
             // Restore-replay gate: while a saved flow state is being restored,
             // the initial script is re-run only to re-create its functions and
             // classes — its top-level SDK side effects (openScreen, setTimer, ...)
@@ -467,12 +490,13 @@ internal class JSStateMachine(
         }
     }
 
-    suspend fun injectSDKGlobals(sdkEnvJson: String, sdkProductsJson: String) {
+    suspend fun injectSDKGlobals(sdkEnvJson: String, sdkProductsJson: String, startPayload: StartPayload?) {
         initialized.await()
         val jsEngine = this.jsEngine ?: return
         try {
+            val setStartPayload = startPayload?.let { "__sdkEnv__.startPayload = ${it.js}; " }.orEmpty()
             val script = """
-                var __sdkEnv__ = $sdkEnvJson; Object.freeze(__sdkEnv__);
+                var __sdkEnv__ = $sdkEnvJson; ${setStartPayload}Object.freeze(__sdkEnv__);
                 Object.defineProperty($JS_GLOBAL_OBJECT, 'SDKEnv', { value: __sdkEnv__, writable: false, configurable: false, enumerable: false });
                 var __sdkProducts__ = $sdkProductsJson; Object.freeze(__sdkProducts__);
                 Object.defineProperty($JS_GLOBAL_OBJECT, 'SDKProducts', { value: __sdkProducts__, writable: false, configurable: true, enumerable: false });
@@ -498,6 +522,17 @@ internal class JSStateMachine(
             jsEngine.loadScript(script)
         } catch (e: Exception) {
             log(ERROR) { "$LOG_PREFIX_ERROR Error updating SDKProducts: ${e.localizedMessage}" }
+        }
+    }
+
+    suspend fun updateVirtualCurrencies(balancesLiteral: String) {
+        initialized.await()
+        val jsEngine = this.jsEngine ?: return
+        freshlyInitialized = false
+        try {
+            jsEngine.loadScript("__adapty_virtual_currencies__ = $balancesLiteral;")
+        } catch (e: Exception) {
+            log(ERROR) { "$LOG_PREFIX_ERROR Error updating virtual currencies: ${e.localizedMessage}" }
         }
     }
 

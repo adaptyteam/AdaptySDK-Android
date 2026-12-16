@@ -37,6 +37,7 @@ import com.adapty.ui.internal.utils.resolve
 import com.adapty.ui.internal.utils.resolveColorFilter
 import com.adapty.ui.listeners.AdaptyUiTagResolver
 import java.util.Locale
+import kotlinx.coroutines.flow.StateFlow
 
 internal class TextResolver(
     private val tagResolver: TagResolver,
@@ -78,6 +79,10 @@ internal class TextResolver(
 
     fun setCustomTagResolver(customTagResolver: AdaptyUiTagResolver) {
         tagResolver.customTagResolver = customTagResolver
+    }
+
+    fun setVirtualCurrencies(virtualCurrencies: StateFlow<Map<String, Long>?>) {
+        tagResolver.virtualCurrencies = virtualCurrencies
     }
 
     @Composable
@@ -213,7 +218,8 @@ internal class TextResolver(
         locale: Locale,
         tagValues: Map<String, TagValueSource>? = null,
     ): StringWrapper.Single {
-        return tagResolver.tryResolveInlineTag(item, tagValues, textElementAttrs, assets, locale, literalOnly = true)
+        return tagResolver.tryResolveVirtualCurrencyTag(item, textElementAttrs, assets, locale, ignoreMissingCustomTag)
+            ?: tagResolver.tryResolveInlineTag(item, tagValues, textElementAttrs, assets, locale, literalOnly = true)
             ?: tagResolver.tryResolveCustomTagOrNull(item, textElementAttrs, assets)
             ?: tagResolver.tryResolveInlineTag(item, tagValues, textElementAttrs, assets, locale, literalOnly = false)
             ?: tagResolver.tryResolveProductTag(item, productId, textElementAttrs, assets, products)

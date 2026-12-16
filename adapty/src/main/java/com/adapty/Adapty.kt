@@ -264,7 +264,7 @@ public object Adapty {
         customLayoutId: String?,
         deviceInfoOverride: DeviceInfo?,
         resolveRequestLocale: suspend (locales: List<String>, defaultLocale: String?) -> String?,
-        transform: suspend (Map<String, Any>, FlowRequestLocale) -> T,
+        transform: suspend (rawConfig: Map<String, Any>, requestLocale: FlowRequestLocale, layoutId: String) -> T,
         callback: ResultCallback<T>,
     ) {
         if (!isActivated) {
@@ -297,12 +297,13 @@ public object Adapty {
     internal fun logFlowEvent(
         flow: AdaptyFlow,
         versionId: String,
+        layoutId: String,
         eventProperties: Map<String, Any>,
         callback: ErrorCallback? = null,
     ) {
         Logger.log(VERBOSE) { "logFlowEvent()" }
         if (!checkActivated(callback)) return
-        adaptyInternal.logFlowEvent(flow, versionId, eventProperties, callback)
+        adaptyInternal.logFlowEvent(flow, versionId, layoutId, eventProperties, callback)
     }
 
     /**

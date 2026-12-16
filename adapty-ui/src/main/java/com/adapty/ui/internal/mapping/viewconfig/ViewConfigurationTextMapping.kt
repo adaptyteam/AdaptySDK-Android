@@ -14,6 +14,8 @@ import com.adapty.ui.internal.mapping.attributes.toAssetVisualValue
 import com.adapty.ui.internal.mapping.attributes.toVisualValue
 import com.adapty.ui.internal.text.CONVERTER_PARAM_DATE_STYLE
 import com.adapty.ui.internal.text.CONVERTER_PARAM_FORMAT
+import com.adapty.ui.internal.text.CONVERTER_PARAM_PATTERN
+import com.adapty.ui.internal.text.CONVERTER_PARAM_ROUNDING
 import com.adapty.ui.internal.text.CONVERTER_PARAM_TIME_STYLE
 import com.adapty.ui.internal.ui.element.Action
 
@@ -123,6 +125,8 @@ private fun mapRichTextItem(rawRichTextItem: Map<*, *>): RichText.Item? {
 private fun extractConverterParams(raw: Map<*, *>): Map<String, Any?>? {
     val params = buildMap {
         raw.getAs<String?>(FORMAT)?.let { put(CONVERTER_PARAM_FORMAT, it) }
+        raw.getAs<String?>(CONVERTER_PARAM_PATTERN)?.let { put(CONVERTER_PARAM_PATTERN, it) }
+        raw.getAs<String?>(CONVERTER_PARAM_ROUNDING)?.let { put(CONVERTER_PARAM_ROUNDING, it) }
         raw.getAs<String?>(CONVERTER_PARAM_DATE_STYLE)?.let { put(CONVERTER_PARAM_DATE_STYLE, it) }
         raw.getAs<String?>(CONVERTER_PARAM_TIME_STYLE)?.let { put(CONVERTER_PARAM_TIME_STYLE, it) }
     }

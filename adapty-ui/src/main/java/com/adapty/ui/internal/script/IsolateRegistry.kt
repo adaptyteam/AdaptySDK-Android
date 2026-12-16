@@ -15,6 +15,8 @@ internal class IsolateRegistry<K : Any, H : Any>(
         fun set(owner: K, handler: H?)
 
         fun onEvicted(owner: K)
+
+        fun isPinned(owner: K): Boolean = false
     }
 
     private class OwnerRef<K : Any, H : Any>(
@@ -29,6 +31,11 @@ internal class IsolateRegistry<K : Any, H : Any>(
 
     val liveCount: Int get() = synchronized(this) { live.size }
 
+    fun owners(): List<K> = closingAfter { closing ->
+        drainCollected(closing)
+        live.values.mapNotNull { it.get() }
+    }
+
     fun existing(owner: K): H? = closingAfter { closing ->
         drainCollected(closing)
         slots.get(owner)?.takeIf { live[it] != null }
@@ -37,7 +44,7 @@ internal class IsolateRegistry<K : Any, H : Any>(
     fun getOrCreate(owner: K): H = closingAfter { closing ->
         drainCollected(closing)
         slots.get(owner)?.takeIf { live[it] != null }?.let { return@closingAfter it }
-        while (live.size >= maxLive) evictEldest(closing)
+        while (live.size >= maxLive && evictEldestUnpinned(closing)) Unit
         val handler = create()
         slots.set(owner, handler)
         live[handler] = OwnerRef(owner, collected, handler)
@@ -83,13 +90,16 @@ internal class IsolateRegistry<K : Any, H : Any>(
         }
     }
 
-    private fun evictEldest(closing: MutableList<H>) {
-        val (handler, ref) = live.entries.first()
+    private fun evictEldestUnpinned(closing: MutableList<H>): Boolean {
+        val (handler, ref) = live.entries.firstOrNull { (_, ref) ->
+            ref.get()?.let(slots::isPinned) != true
+        } ?: return false
         live.remove(handler)
         closing += handler
         ref.get()?.let { owner ->
             slots.set(owner, null)
             slots.onEvicted(owner)
         }
+        return true
     }
 }
