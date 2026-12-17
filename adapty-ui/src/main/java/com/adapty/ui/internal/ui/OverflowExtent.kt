@@ -1,5 +1,6 @@
 package com.adapty.ui.internal.ui
 
+import android.os.Build
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -47,7 +48,11 @@ internal class OverflowExtent {
         this.active = active
         for (member in reports.keys.toList()) member.parentActive(active)
         if (!active) {
-            reports.replaceAll { _, _ -> null }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                reports.replaceAll { _, _ -> null }
+            } else {
+                for (report in reports.entries) report.setValue(null)
+            }
             recompute()
         }
     }

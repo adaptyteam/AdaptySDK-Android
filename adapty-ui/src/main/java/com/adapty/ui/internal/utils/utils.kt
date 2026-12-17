@@ -165,7 +165,15 @@ internal fun AdaptyUI.FlowConfiguration.pinOnScreen() {
 }
 
 internal fun AdaptyUI.FlowConfiguration.unpinFromScreen() {
-    runtimeState.onScreenPins.updateAndGet { (it - 1).coerceAtLeast(0) }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        runtimeState.onScreenPins.updateAndGet { (it - 1).coerceAtLeast(0) }
+    } else {
+        val pins = runtimeState.onScreenPins
+        while (true) {
+            val current = pins.get()
+            if (current <= 0 || pins.compareAndSet(current, current - 1)) return
+        }
+    }
 }
 
 internal fun AdaptyUI.FlowConfiguration.completePresentationRequest(request: CompletableJob) {
