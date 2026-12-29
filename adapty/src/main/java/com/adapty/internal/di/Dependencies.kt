@@ -77,7 +77,6 @@ public object Dependencies {
     private const val ANALYTICS = "analytics"
     private const val RECORD_ONLY = "record_only"
     private const val LOCAL = "local"
-    private const val REMOTE = "remote"
     private const val CROSS_PLACEMENT_INFO = "cross_placement_info"
     private const val PRODUCT_PAL_MAPPING = "product_pal_mapping"
     private const val VALIDATE_DATA = "validate_data"
@@ -336,20 +335,17 @@ public object Dependencies {
                     LOCAL to DIObject({
                         Semaphore(1)
                     }),
-                    REMOTE to DIObject({
-                        Semaphore(1)
-                    }),
                 ),
 
                 AnalyticsEventQueueDispatcher::class to singleVariantDiObject({
                     AnalyticsEventQueueDispatcher(
                         injectInternal(),
+                        injectInternal(named = BASE),
                         injectInternal(named = ANALYTICS),
                         injectInternal(),
                         injectInternal(),
                         injectInternal(),
                         injectInternal(named = LOCAL),
-                        injectInternal(named = REMOTE),
                     )
                 }),
 
@@ -573,6 +569,7 @@ public object Dependencies {
                         injectInternal(),
                         injectInternal(named = BASE),
                         injectInternal(),
+                        injectInternal(),
                     )
                 }),
 
@@ -686,6 +683,7 @@ public object Dependencies {
                         injectInternal(),
                         injectInternal(),
                         injectInternal(),
+                        injectInternal(named = BASE),
                         config.allowLocalPAL,
                     )
                 }),
@@ -730,6 +728,7 @@ public object Dependencies {
                         injectInternal(),
                         injectInternal(),
                         injectInternal(),
+                        config.adaptyAttributionEnabled,
                     )
                 }),
 
@@ -750,6 +749,7 @@ public object Dependencies {
                         injectInternal(),
                         injectInternal(),
                         injectInternal(named = BASE),
+                        injectInternal(),
                         injectInternal(),
                         injectInternal(),
                         injectInternal(),

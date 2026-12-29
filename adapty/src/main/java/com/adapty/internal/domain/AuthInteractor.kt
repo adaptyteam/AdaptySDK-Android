@@ -35,14 +35,15 @@ internal class AuthInteractor(
             .flatMapConcat { createProfileIfNeeded() }
             .retryIfNecessary(DEFAULT_RETRY_COUNT)
 
+    fun isAuthDataSynced(): Boolean {
+        val (newProfileId, newIdentityParams) = cacheRepository.getUnsyncedAuthData()
+        return newProfileId.isNullOrEmpty() && newIdentityParams == null
+    }
+
     private val authSemaphore = Semaphore(1)
 
     private suspend fun createProfileIfNeeded(): Flow<ProfileRequestResult> {
-        cacheRepository.getUnsyncedAuthData().let { (newProfileId, newIdentityParams) ->
-            if (newProfileId.isNullOrEmpty() && newIdentityParams == null) {
-                return flowOf(ProfileIdSame)
-            }
-        }
+        if (isAuthDataSynced()) return flowOf(ProfileIdSame)
 
         authSemaphore.acquire()
         val (newProfileId, newIdentityParams) = cacheRepository.getUnsyncedAuthData()

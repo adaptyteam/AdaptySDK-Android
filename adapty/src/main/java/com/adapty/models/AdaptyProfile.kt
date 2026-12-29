@@ -2,6 +2,7 @@ package com.adapty.models
 
 import com.adapty.utils.ImmutableList
 import com.adapty.utils.ImmutableMap
+import java.util.Locale
 
 /**
  * @property[accessLevels] The keys are access level identifiers configured by you in Adapty Dashboard.
@@ -421,7 +422,7 @@ public class AdaptyProfile internal constructor(
         private val date: Int
     ) {
         override fun toString(): String {
-            return "$year-${String.format("%02d", month)}-${String.format("%02d", date)}"
+            return String.format(Locale.US, "%d-%02d-%02d", year, month, date)
         }
     }
 }

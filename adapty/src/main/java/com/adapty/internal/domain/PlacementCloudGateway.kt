@@ -2,6 +2,7 @@ package com.adapty.internal.domain
 
 import androidx.annotation.RestrictTo
 import com.adapty.internal.data.cache.CacheRepository
+import com.adapty.internal.data.cache.VariationsAudience
 import com.adapty.internal.data.cloud.CloudRepository
 import com.adapty.internal.data.cloud.Response
 import com.adapty.internal.data.models.BackendError.Companion.INCORRECT_SEGMENT_HASH_ERROR
@@ -21,9 +22,14 @@ internal class PlacementCloudGateway(
         placementId: String,
         locale: String,
         variationType: VariationType,
-    ): Pair<Response<Variations>, ProfileDto> =
+    ): FetchedVariations =
         withSegmentHashRetry { profile ->
-            cloudRepository.getVariations(placementId, locale, profile.segmentId, variationType) to profile
+            val audience = VariationsAudience(profile.segmentId, cacheRepository.isCrossPlacementEligible())
+            FetchedVariations(
+                cloudRepository.getVariations(placementId, locale, audience, variationType),
+                profile,
+                audience,
+            )
         }
 
     fun fetchVariationById(
@@ -91,3 +97,9 @@ internal class PlacementCloudGateway(
         return data
     }
 }
+
+internal data class FetchedVariations(
+    val response: Response<Variations>,
+    val profile: ProfileDto,
+    val audience: VariationsAudience,
+)

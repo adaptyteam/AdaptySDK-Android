@@ -134,7 +134,7 @@ internal class FlowUiManager(
         }
     }
 
-    private fun invokePendingDismissCallbacks(key: String) {
+    fun invokePendingDismissCallbacks(key: String) {
         val callbacks = pendingDismissCallbacks.remove(key) ?: return
         synchronized(callbacks) {
             callbacks.forEach { callback -> callback.invoke(Unit) }
@@ -163,9 +163,20 @@ internal class FlowUiManager(
 
     var isShown = false
 
+    val shownEmbeddedView = ShownEmbeddedView<AdaptyUiFlowDialogFragment>()
+
     var uiEventsObserver: ((event: AdaptyUiEvent) -> Unit)? = null
 
     var onDialogActionListener: AdaptyUiDialog.Listener? = null
+
+    var onDialogLost: (() -> Unit)? = null
+
+    fun answerLostDialog() {
+        val onLost = onDialogLost
+        onDialogLost = null
+        onDialogActionListener = null
+        onLost?.invoke()
+    }
 
     private var flowView: WeakReference<AdaptyFlowView>? = null
 

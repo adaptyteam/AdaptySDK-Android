@@ -46,13 +46,21 @@ internal class FileCache(
         val locale: String?,
         @SerializedName("segment_id")
         val segmentId: String?,
+        @SerializedName("eligible_cross_ab")
+        val crossPlacementEligible: Boolean?,
         @SerializedName("snapshot_at")
         val snapshotAt: Long,
         @SerializedName("stored_at")
         val storedAt: Long,
         @SerializedName("last_accessed_at")
         val lastAccessedAt: Long,
-    )
+    ) {
+        val audience: VariationsAudience?
+            get() = if (segmentId != null && crossPlacementEligible != null)
+                VariationsAudience(segmentId, crossPlacementEligible)
+            else
+                null
+    }
 
     private val root = File(appContext.cacheDir, ROOT_DIR_NAME)
 
@@ -61,7 +69,7 @@ internal class FileCache(
     private var nextEvictionScanAllowedAt: Long? = null
 
     @Synchronized
-    fun write(key: ItemKey, data: String, locale: String?, segmentId: String?, snapshotAt: Long) {
+    fun write(key: ItemKey, data: String, locale: String?, audience: VariationsAudience?, snapshotAt: Long) {
         try {
             val directory = directoryFor(key)
             if (!directory.exists() && !directory.mkdirs()) return
@@ -77,7 +85,8 @@ internal class FileCache(
                 schemaVersion = key.itemType.schemaVersion,
                 size = bytes.size.toLong(),
                 locale = locale,
-                segmentId = segmentId,
+                segmentId = audience?.segmentId,
+                crossPlacementEligible = audience?.crossPlacementEligible,
                 snapshotAt = snapshotAt,
                 storedAt = now,
                 lastAccessedAt = now,
@@ -99,7 +108,7 @@ internal class FileCache(
             val data = dataFile(key).readText(Charsets.UTF_8)
             val touched = Meta(
                 meta.profileId, meta.itemType, meta.itemId, meta.schemaVersion, meta.size,
-                meta.locale, meta.segmentId, meta.snapshotAt, meta.storedAt,
+                meta.locale, meta.segmentId, meta.crossPlacementEligible, meta.snapshotAt, meta.storedAt,
                 lastAccessedAt = System.currentTimeMillis(),
             )
             runCatching { writeAtomically(metaFile(key), gson.toJson(touched).toByteArray(Charsets.UTF_8)) }

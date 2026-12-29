@@ -336,15 +336,20 @@ internal class CacheRepository(
         saveData(SYNCED_PURCHASES, data)
     }
 
-    fun getAnalyticsData(isSystemLog: Boolean) =
-        getData<AnalyticsData>(getAnalyticsKey(isSystemLog)) ?: AnalyticsData.DEFAULT
+    fun getAnalyticsData(priority: AnalyticsEvent.Priority) =
+        getData<AnalyticsData>(getAnalyticsKey(priority)) ?: AnalyticsData.DEFAULT
 
-    fun saveAnalyticsData(data: AnalyticsData, isSystemLog: Boolean) {
-        saveData(getAnalyticsKey(isSystemLog), data)
+    fun saveAnalyticsData(data: AnalyticsData, priority: AnalyticsEvent.Priority) {
+        saveData(getAnalyticsKey(priority), data)
     }
 
-    private fun getAnalyticsKey(isSystemLog: Boolean) =
-        if (isSystemLog) ANALYTICS_LOW_PRIORITY_DATA else ANALYTICS_DATA
+    private fun getAnalyticsKey(priority: AnalyticsEvent.Priority) =
+        when (priority) {
+            AnalyticsEvent.Priority.HIGH -> ANALYTICS_HIGH_PRIORITY_DATA
+            AnalyticsEvent.Priority.NORMAL -> ANALYTICS_DATA
+            AnalyticsEvent.Priority.LOW -> ANALYTICS_FLOW_DATA
+            AnalyticsEvent.Priority.SYSTEM -> ANALYTICS_SYSTEM_DATA
+        }
 
     @Volatile
     var netConfig = NetConfig.createDefault(serverCluster)
@@ -379,17 +384,21 @@ internal class CacheRepository(
     private fun getFlowCacheKey(id: String) =
         getVariationCacheKey(id, FLOW_RESPONSE_START_PART)
 
-    fun getRawVariations(placementId: String, locales: Set<String>, variationType: VariationType, maxAgeMillis: Long? = null): Variations? =
-        readRawRecord(getRawVariationsFileKey(placementId, variationType), locales, maxAgeMillis, Variations::class.java)
+    fun getRawVariations(placementId: String, locales: Set<String>, variationType: VariationType, slot: VariationsSlot, maxAgeMillis: Long? = null, audience: VariationsAudience? = null, segmentId: String? = null): Variations? =
+        readRawRecord(getRawVariationsFileKey(placementId, variationType, slot), locales, maxAgeMillis, Variations::class.java, audience, segmentId)
 
-    fun getRawVariationsSnapshotAt(placementId: String, variationType: VariationType): Long? =
-        fileCache.readMeta(getRawVariationsFileKey(placementId, variationType))?.snapshotAt
+    fun hasRawVariations(placementId: String, locales: Set<String>, variationType: VariationType): Boolean =
+        VariationsSlot.values().any { slot ->
+            fileCache.readMeta(getRawVariationsFileKey(placementId, variationType, slot))?.isInOneOf(locales) == true
+        }
 
-    fun saveRawVariations(placementId: String, variationType: VariationType, rawResponse: String, locale: String, segmentId: String?, snapshotAt: Long) {
-        val key = getRawVariationsFileKey(placementId, variationType)
-        val existingSnapshotAt = fileCache.readMeta(key)?.snapshotAt
-        if (existingSnapshotAt != null && snapshotAt < existingSnapshotAt) return
-        fileCache.write(key, rawResponse, locale, segmentId, snapshotAt)
+    fun rawVariationsOutrank(placementId: String, variationType: VariationType, snapshotAt: Long, audience: VariationsAudience?): Boolean? =
+        fileCache.readMeta(getRawVariationsFileKey(placementId, variationType, VariationsSlot.of(audience)))
+            ?.let { meta -> cachedVariationsOutrank(meta.audience, meta.snapshotAt, audience, snapshotAt, getCurrentAudience()) }
+
+    fun saveRawVariations(placementId: String, variationType: VariationType, rawResponse: String, locale: String, audience: VariationsAudience?, snapshotAt: Long) {
+        if (rawVariationsOutrank(placementId, variationType, snapshotAt, audience) == true) return
+        fileCache.write(getRawVariationsFileKey(placementId, variationType, VariationsSlot.of(audience)), rawResponse, locale, audience, snapshotAt)
     }
 
     fun getRawSingleVariation(variationId: String, locales: Set<String>, variationType: VariationType, maxAgeMillis: Long? = null): Variation? =
@@ -402,11 +411,12 @@ internal class CacheRepository(
         fileCache.write(key, rawResponse, locale, null, snapshotAt)
     }
 
-    private fun <T> readRawRecord(key: FileCache.ItemKey, locales: Set<String>, maxAgeMillis: Long?, classOfT: Class<T>): T? {
+    private fun <T> readRawRecord(key: FileCache.ItemKey, locales: Set<String>, maxAgeMillis: Long?, classOfT: Class<T>, audience: VariationsAudience? = null, segmentId: String? = null): T? {
         val (rawResponse, meta) = fileCache.read(key) ?: return null
         if ((maxAgeMillis != null) && (System.currentTimeMillis() - meta.storedAt > maxAgeMillis)) return null
-        val languageCodes = locales.mapNotNull { locale -> extractLanguageCode(locale) }
-        if (meta.locale?.let(::extractLanguageCode) !in languageCodes) return null
+        if ((audience != null) && (meta.audience != audience)) return null
+        if ((segmentId != null) && (meta.segmentId != null) && (meta.segmentId != segmentId)) return null
+        if (!meta.isInOneOf(locales)) return null
         return try {
             responseGson.fromJson(rawResponse, classOfT)
         } catch (e: Exception) {
@@ -415,9 +425,15 @@ internal class CacheRepository(
         }
     }
 
-    private fun getRawVariationsFileKey(placementId: String, variationType: VariationType) =
+    private fun FileCache.Meta.isInOneOf(locales: Set<String>) =
+        locale?.let(::extractLanguageCode) in locales.mapNotNull { locale -> extractLanguageCode(locale) }
+
+    private fun getRawVariationsFileKey(placementId: String, variationType: VariationType, slot: VariationsSlot) =
         FileCache.ItemKey(
-            getProfileId(),
+            when (slot) {
+                VariationsSlot.TARGETED -> getProfileId()
+                VariationsSlot.DEFAULT_AUDIENCE -> null
+            },
             when (variationType) {
                 VariationType.Onboarding -> FileCache.ItemType.ONBOARDING_VARIANTS
                 VariationType.Flow -> FileCache.ItemType.FLOW_VARIANTS
@@ -505,6 +521,14 @@ internal class CacheRepository(
         } finally {
             crossPlacementInfoLock.readLock().unlockQuietly()
         }
+
+    fun isCrossPlacementEligible(): Boolean =
+        getCrossPlacementInfo()?.placementWithVariationMap?.isEmpty() ?: false
+
+    fun getCurrentAudience(): VariationsAudience? {
+        val segmentId: String? = getProfile()?.segmentId
+        return segmentId?.let { VariationsAudience(it, isCrossPlacementEligible()) }
+    }
 
     private fun getCrossPlacementInfoInternal() =
         getData<CacheEntity<CrossPlacementInfo>>(CROSS_PLACEMENT_INFO)?.value
@@ -721,7 +745,10 @@ internal class CacheRepository(
                 PROFILE_RESPONSE,
                 PROFILE_RESPONSE_HASH,
                 CROSS_PLACEMENT_INFO,
+                ANALYTICS_HIGH_PRIORITY_DATA,
                 ANALYTICS_DATA,
+                ANALYTICS_FLOW_DATA,
+                ANALYTICS_SYSTEM_DATA,
                 YET_UNPROCESSED_VALIDATE_PRODUCT_INFO,
                 PENDING_PURCHASES,
                 EXTERNAL_ANALYTICS_ENABLED,

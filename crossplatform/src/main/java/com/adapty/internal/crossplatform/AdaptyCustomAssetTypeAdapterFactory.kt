@@ -1,4 +1,5 @@
 @file:OptIn(InternalAdaptyApi::class)
+@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
 
 package com.adapty.internal.crossplatform
 
@@ -13,6 +14,8 @@ import com.adapty.ui.AdaptyCustomColorAsset
 import com.adapty.ui.AdaptyCustomGradientAsset
 import com.adapty.ui.AdaptyCustomImageAsset
 import com.adapty.ui.AdaptyCustomVideoAsset
+import com.adapty.ui.AdaptyUI.FlowConfiguration.Asset.Image.Dimension
+import com.adapty.ui.internal.utils.decodeAnimatedWebpFirstFrame
 import com.adapty.utils.AdaptyLogLevel
 import com.google.gson.Gson
 import com.google.gson.JsonElement
@@ -141,6 +144,7 @@ internal class AdaptyCustomAssetTypeAdapterFactory(
         runCatching {
             val byteArray = Base64.decode(this, Base64.DEFAULT)
             BitmapFactory.decodeByteArray(byteArray, 0, byteArray.size)
+                ?: decodeAnimatedWebpFirstFrame(byteArray.inputStream(), reqDim = 0, Dimension.WIDTH)
         }.getOrNull()
 
     @ColorInt

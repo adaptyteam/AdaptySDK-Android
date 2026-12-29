@@ -5,22 +5,30 @@ package com.adapty.internal.utils
 import androidx.annotation.RestrictTo
 import com.adapty.errors.AdaptyError
 import com.adapty.errors.AdaptyErrorCode
-import com.adapty.internal.data.models.AttributionData
 import com.adapty.utils.AdaptyLogLevel.Companion.ERROR
 import com.google.gson.Gson
+import com.google.gson.JsonElement
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
+import java.io.StringReader
 
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
 internal class AttributionHelper(
     private val gson: Gson,
 ) {
 
-    fun createAttributionData(
-        attribution: Map<String, Any>,
-        provider: String,
-        profileId: String,
-    ): AttributionData {
+    fun toAttributionJson(attribution: Map<String, Any>): String {
         validate(attribution)
-        return createAttributionData(gson.toJson(attribution), provider, profileId)
+        return gson.toJson(attribution)
+    }
+
+    fun validateAttributionJson(attributionJson: String): String {
+        val isJsonObject = runCatching {
+            val reader = JsonReader(StringReader(attributionJson))
+            gson.getAdapter(JsonElement::class.java).read(reader).isJsonObject && reader.peek() == JsonToken.END_DOCUMENT
+        }.getOrDefault(false)
+        if (!isJsonObject) throwWrongParamError("Attribution must be a valid JSON object")
+        return attributionJson
     }
 
     private fun validate(value: Any?) {
@@ -46,14 +54,4 @@ internal class AttributionHelper(
             adaptyErrorCode = AdaptyErrorCode.WRONG_PARAMETER
         )
     }
-
-    fun createAttributionData(
-        attributionJson: String,
-        provider: String,
-        profileId: String,
-    ) = AttributionData(
-        provider,
-        attributionJson,
-        profileId,
-    )
 }

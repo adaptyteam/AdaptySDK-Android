@@ -27,7 +27,23 @@ internal class AnalyticsEvent(
 ) {
     var ordinal: Long = 0L
 
-    val isSystemLog get() = eventName == SYSTEM_LOG
+    var priority: Priority? = null
+
+    enum class Priority(val value: Int) {
+        HIGH(0),
+        NORMAL(1),
+        LOW(2),
+        SYSTEM(3);
+
+        companion object {
+            fun ofEvent(eventName: String) = when (eventName) {
+                SET_INTEGRATION_IDENTIFIERS, SET_ATTRIBUTION_DATA -> HIGH
+                FLOW_EVENT -> LOW
+                SYSTEM_LOG -> SYSTEM
+                else -> NORMAL
+            }
+        }
+    }
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -758,34 +774,6 @@ internal class AnalyticsEvent(
             }
         }
 
-        class SetExternalAttribution private constructor(
-            val provider: String,
-            methodName: String,
-        ) : BackendAPIRequestData(methodName) {
-
-            companion object {
-                fun create(attributionData: AttributionData) =
-                    SetExternalAttribution(
-                        attributionData.provider,
-                        "set_external_attribution",
-                    )
-            }
-        }
-
-        class SetIntegrationId private constructor(
-            val data: Map<String, String>,
-            methodName: String,
-        ) : BackendAPIRequestData(methodName) {
-
-            companion object {
-                fun create(data: Map<String, String>) =
-                    SetIntegrationId(
-                        data,
-                        "set_integration_identifier",
-                    )
-            }
-        }
-
         class GetProducts private constructor(
             methodName: String,
         ) : BackendAPIRequestData(methodName) {
@@ -1172,8 +1160,12 @@ internal class AnalyticsEvent(
 
     companion object {
         const val SYSTEM_LOG = "system_log"
+        const val FLOW_EVENT = "flow_event"
+        const val SET_ATTRIBUTION_DATA = "set_attribution_data"
+        const val SET_INTEGRATION_IDENTIFIERS = "set_integration_identifiers"
         const val CUSTOM_DATA = "custom_data"
         const val RETAIN_LIMIT = 500
         const val SEND_LIMIT = 500
+        const val SEND_SIZE_LIMIT_BYTES = 256 * 1024
     }
 }

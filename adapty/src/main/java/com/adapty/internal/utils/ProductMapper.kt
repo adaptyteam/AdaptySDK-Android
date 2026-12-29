@@ -86,7 +86,7 @@ internal class ProductMapper(
                 }
 
                 priceAmountMicros = basePriceInfo.priceAmountMicros
-                localizedPrice = priceFormatter.format(basePriceInfo)
+                localizedPrice = basePriceInfo.formattedPrice
                 currencyCode = basePriceInfo.priceCurrencyCode
                 currencySymbol = priceFormatter.formatCurrencySymbol(basePriceInfo)
                 subscriptionData = BackendProduct.SubscriptionData(offer.basePlanId, offer.offerId)
@@ -111,7 +111,7 @@ internal class ProductMapper(
                             AdaptyProductDiscountPhase(
                                 price = AdaptyPaywallProduct.Price(
                                     amount = priceFromMicros(phase.priceAmountMicros),
-                                    localizedString = priceFormatter.format(phase),
+                                    localizedString = phase.formattedPrice,
                                     currencyCode = phase.priceCurrencyCode,
                                     currencySymbol = currencySymbol,
                                 ),
@@ -140,7 +140,7 @@ internal class ProductMapper(
                 subscriptionDetails = null
                 subscriptionData = null
                 priceAmountMicros = inappDetails.priceAmountMicros
-                localizedPrice = priceFormatter.format(inappDetails)
+                localizedPrice = inappDetails.formattedPrice
                 currencyCode = inappDetails.priceCurrencyCode
                 currencySymbol = priceFormatter.formatCurrencySymbol(inappDetails)
             }

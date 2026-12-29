@@ -32,7 +32,6 @@ import com.adapty.utils.AdaptyLogLevel
 import com.adapty.utils.AdaptyLogLevel.Companion.ERROR
 import com.adapty.utils.AdaptyLogLevel.Companion.VERBOSE
 import com.adapty.utils.AdaptyLogLevel.Companion.WARN
-import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CompletableJob
@@ -40,16 +39,6 @@ import kotlinx.coroutines.Job
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
-
-internal fun Context.getCurrentLocale() =
-    (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        resources.configuration.locales.get(0)
-    } else {
-        resources.configuration.locale
-    })
-        ?: Locale.getDefault().also {
-            log(WARN) { "Failed to get locale from resources. Falling back to default." }
-        }
 
 internal fun Context.areAnimationsDisabled() =
     runCatching {

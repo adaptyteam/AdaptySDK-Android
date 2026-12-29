@@ -12,9 +12,11 @@ import com.adapty.errors.AdaptyPreloadPlacementsError
 import com.adapty.errors.AdaptyErrorCode.LOGGING_OUT_UNIDENTIFIED_USER
 import com.adapty.errors.AdaptyErrorCode.NO_PURCHASES_TO_RESTORE
 import com.adapty.errors.AdaptyErrorCode.WRONG_PARAMETER
+import com.adapty.internal.data.cloud.AnalyticsEventQueueDispatcher
 import com.adapty.internal.data.cloud.AnalyticsTracker
 import com.adapty.internal.data.models.DeviceInfo
 import com.adapty.internal.data.models.FlowRequestLocale
+import com.adapty.internal.data.models.AnalyticsEvent
 import com.adapty.internal.data.models.AnalyticsEvent.SDKMethodRequestData
 import com.adapty.internal.data.models.AnalyticsEvent.SDKMethodResponseData
 import com.adapty.internal.data.models.StoreMessagesOutcome
@@ -52,6 +54,7 @@ internal class AdaptyInternal(
     private val onboardingInteractor: OnboardingInteractor,
     private val adaptyAttributionInteractor: AdaptyAttributionInteractor,
     private val analyticsTracker: AnalyticsTracker,
+    private val analyticsEventQueueDispatcher: AnalyticsEventQueueDispatcher,
     private val lifecycleAwareRequestRunner: LifecycleAwareRequestRunner,
     private val lifecycleManager: LifecycleManager,
     private val adaptyUiAccessor: AdaptyUiAccessor,
@@ -100,6 +103,7 @@ internal class AdaptyInternal(
             adaptyAttributionInteractor.handleFirstLaunch()
         }
         authInteractor.handleAppKey(appKey)
+        analyticsEventQueueDispatcher.sendStoredEvents()
         if (storeMessagesHandling == AdaptyConfig.StoreMessagesHandling.AUTO) {
             lifecycleManager.activityStartCallback = LifecycleManager.ActivityStartCallback { activity ->
                 showStoreMessagesOnActivityStart(activity)
@@ -489,7 +493,7 @@ internal class AdaptyInternal(
         callback: ErrorCallback?,
     ) {
         analyticsTracker.trackEvent(
-            "flow_event",
+            AnalyticsEvent.FLOW_EVENT,
             mutableMapOf<String, Any>(
                 "variation_id" to flow.variationId,
                 "flow_version_id" to versionId,

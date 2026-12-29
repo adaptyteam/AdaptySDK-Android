@@ -6,6 +6,7 @@ package com.adapty.internal.crossplatform.ui
 import android.app.Activity.OVERRIDE_TRANSITION_OPEN
 import android.content.Intent
 import android.os.Build
+import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentActivity
 import com.adapty.Adapty
 import com.adapty.errors.AdaptyError
@@ -56,8 +57,16 @@ class CrossplatformUiHelper internal constructor(
         onSuccess: Callback<Unit>,
         onError: Callback<AdaptyUiBridgeError>,
     ) {
-        if (!flowUiManager.hasData(id)) {
+        val data = flowUiManager.getData(id) ?: kotlin.run {
             onError(AdaptyUiBridgeError.ViewNotFound(id))
+            return
+        }
+
+        if (isPresentationEmbedded) {
+            presentEmbedded(id, flowUiManager.shownEmbeddedView, onSuccess, onError) {
+                data.dismissed = false
+                AdaptyUiFlowDialogFragment.newInstance(id)
+            }
             return
         }
 
@@ -66,41 +75,55 @@ class CrossplatformUiHelper internal constructor(
                 flowUiManager.isShown = true
 
                 activity.runOnUiThread {
-                    if (isPresentationEmbedded) {
-                        (activity as? FragmentActivity)?.let { fragmentActivity ->
-                            AdaptyUiFlowDialogFragment.newInstance(id).show(
-                                fragmentActivity.supportFragmentManager,
-                                id
-                            )
-                            onSuccess(Unit)
-                        } ?: kotlin.run {
-                            onError(AdaptyUiBridgeError.ViewPresentationError(id))
-                        }
-                    } else {
-                        activity.startActivity(
-                            Intent(activity, AdaptyUiActivity::class.java)
-                                .putExtra(AdaptyUiActivity.VIEW_ID, id)
+                    activity.startActivity(
+                        Intent(activity, AdaptyUiActivity::class.java)
+                            .putExtra(AdaptyUiActivity.VIEW_ID, id)
+                    )
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        activity.overrideActivityTransition(
+                            OVERRIDE_TRANSITION_OPEN,
+                            R.anim.adapty_ui_slide_up,
+                            R.anim.adapty_ui_no_anim,
                         )
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                            activity.overrideActivityTransition(
-                                OVERRIDE_TRANSITION_OPEN,
-                                R.anim.adapty_ui_slide_up,
-                                R.anim.adapty_ui_no_anim,
-                            )
-                        } else {
-                            activity.overridePendingTransition(
-                                R.anim.adapty_ui_slide_up,
-                                R.anim.adapty_ui_no_anim,
-                            )
-                        }
-                        onSuccess(Unit)
+                    } else {
+                        activity.overridePendingTransition(
+                            R.anim.adapty_ui_slide_up,
+                            R.anim.adapty_ui_no_anim,
+                        )
                     }
+                    onSuccess(Unit)
                 }
             } ?: kotlin.run {
                 onError(AdaptyUiBridgeError.ViewPresentationError(id))
             }
         } else {
             onError(AdaptyUiBridgeError.ViewAlreadyPresented(id))
+        }
+    }
+
+    private fun <F : DialogFragment> presentEmbedded(
+        id: String,
+        shownView: ShownEmbeddedView<F>,
+        onSuccess: Callback<Unit>,
+        onError: Callback<AdaptyUiBridgeError>,
+        createFragment: () -> F,
+    ) {
+        val activity = activity() ?: kotlin.run {
+            onError(AdaptyUiBridgeError.ViewPresentationError(id))
+            return
+        }
+        activity.runOnUiThread {
+            val host = activity as? FragmentActivity
+            if (host == null || host.supportFragmentManager.isDestroyed) {
+                onError(AdaptyUiBridgeError.ViewPresentationError(id))
+            } else if (shownView.isShownIn(host)) {
+                onError(AdaptyUiBridgeError.ViewAlreadyPresented(id))
+            } else {
+                val fragment = createFragment()
+                shownView.set(id, host, fragment)
+                fragment.showAllowingStateLoss(host.supportFragmentManager, id)
+                onSuccess(Unit)
+            }
         }
     }
 
@@ -120,12 +143,14 @@ class CrossplatformUiHelper internal constructor(
                     val fragment =
                         activity.supportFragmentManager.findFragmentByTag(id) as? AdaptyUiFlowDialogFragment
                     if (fragment != null) {
+                        flowUiManager.getData(id)?.dismissed = true
+                        flowUiManager.shownEmbeddedView.clear(id)?.closed = true
                         flowUiManager.addPendingDismissCallback(id, onSuccess)
                         if (destroy) {
                             clearFlowUiDataCache(id)
                         }
                         fragment.close()
-                        flowUiManager.isShown = false
+                        flowUiManager.invokePendingDismissCallbacks(id)
                     } else {
                         dismissNotPresentedView(id, destroy, onSuccess)
                     }
@@ -157,6 +182,8 @@ class CrossplatformUiHelper internal constructor(
     }
 
     private fun dismissNotPresentedView(id: String, destroy: Boolean, onSuccess: Callback<Unit>) {
+        flowUiManager.getData(id)?.dismissed = true
+        flowUiManager.shownEmbeddedView.clear(id)?.closed = true
         if (destroy) {
             clearFlowUiDataCache(id)
         }
@@ -182,7 +209,6 @@ class CrossplatformUiHelper internal constructor(
                     if (fragment != null) {
                         logDestroyOfPresentedView(id)
                         fragment.close()
-                        flowUiManager.isShown = false
                     }
                 }
             }
@@ -250,8 +276,14 @@ class CrossplatformUiHelper internal constructor(
     ) {
         (flowUiManager.getCurrentView()?.context as? FragmentActivity)?.let { activity ->
             activity.runOnUiThread {
+                if (activity.supportFragmentManager.isDestroyed) {
+                    onError(AdaptyUiBridgeError.ViewPresentationError(id))
+                    return@runOnUiThread
+                }
                 flowUiManager.onDialogActionListener = onSuccess
-                AdaptyUiDialog.newInstance(config).show(activity.supportFragmentManager, AdaptyUiDialog.TAG)
+                flowUiManager.onDialogLost = { onError(AdaptyUiBridgeError.ViewPresentationError(id)) }
+                AdaptyUiDialog.newInstance(config)
+                    .showAllowingStateLoss(activity.supportFragmentManager, AdaptyUiDialog.TAG)
             }
         } ?: kotlin.run {
             onError(AdaptyUiBridgeError.ViewNotFound(id))
@@ -379,8 +411,16 @@ class CrossplatformUiHelper internal constructor(
         onSuccess: Callback<Unit>,
         onError: Callback<AdaptyUiBridgeError>,
     ) {
-        if (!onboardingUiManager.hasData(id)) {
+        val data = onboardingUiManager.getData(id) ?: kotlin.run {
             onError(AdaptyUiBridgeError.ViewNotFound(id))
+            return
+        }
+
+        if (isPresentationEmbedded) {
+            presentEmbedded(id, onboardingUiManager.shownEmbeddedView, onSuccess, onError) {
+                data.dismissed = false
+                AdaptyUiOnboardingDialogFragment.newInstance(id)
+            }
             return
         }
 
@@ -389,35 +429,23 @@ class CrossplatformUiHelper internal constructor(
                 onboardingUiManager.isShown = true
 
                 activity.runOnUiThread {
-                    if (isPresentationEmbedded) {
-                        (activity as? FragmentActivity)?.let { fragmentActivity ->
-                            AdaptyUiOnboardingDialogFragment.newInstance(id).show(
-                                fragmentActivity.supportFragmentManager,
-                                id
-                            )
-                            onSuccess(Unit)
-                        } ?: kotlin.run {
-                            onError(AdaptyUiBridgeError.ViewPresentationError(id))
-                        }
-                    } else {
-                        activity.startActivity(
-                            Intent(activity, AdaptyUiOnboardingActivity::class.java)
-                                .putExtra(AdaptyUiOnboardingActivity.VIEW_ID, id)
+                    activity.startActivity(
+                        Intent(activity, AdaptyUiOnboardingActivity::class.java)
+                            .putExtra(AdaptyUiOnboardingActivity.VIEW_ID, id)
+                    )
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        activity.overrideActivityTransition(
+                            OVERRIDE_TRANSITION_OPEN,
+                            R.anim.adapty_ui_slide_up,
+                            R.anim.adapty_ui_no_anim,
                         )
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                            activity.overrideActivityTransition(
-                                OVERRIDE_TRANSITION_OPEN,
-                                R.anim.adapty_ui_slide_up,
-                                R.anim.adapty_ui_no_anim,
-                            )
-                        } else {
-                            activity.overridePendingTransition(
-                                R.anim.adapty_ui_slide_up,
-                                R.anim.adapty_ui_no_anim,
-                            )
-                        }
-                        onSuccess(Unit)
+                    } else {
+                        activity.overridePendingTransition(
+                            R.anim.adapty_ui_slide_up,
+                            R.anim.adapty_ui_no_anim,
+                        )
                     }
+                    onSuccess(Unit)
                 }
             } ?: kotlin.run {
                 onError(AdaptyUiBridgeError.ViewPresentationError(id))
@@ -433,16 +461,18 @@ class CrossplatformUiHelper internal constructor(
         onSuccess: Callback<Unit>,
         onError: Callback<AdaptyUiBridgeError>,
     ) {
+        onboardingUiManager.getData(id)?.dismissed = true
         if (destroy) {
             clearOnboardingUiDataCache(id)
         }
         if (isPresentationEmbedded) {
             (activity() as? FragmentActivity)?.let { activity ->
                 activity.runOnUiThread {
+                    onboardingUiManager.shownEmbeddedView.clear(id)?.closed = true
                     (activity.supportFragmentManager.findFragmentByTag(id) as? AdaptyUiOnboardingDialogFragment)?.close()
-                    onboardingUiManager.isShown = false
                 }
             } ?: kotlin.run {
+                onboardingUiManager.shownEmbeddedView.clear(id)?.closed = true
                 onError(AdaptyUiBridgeError.ViewNotFound(id))
                 return
             }

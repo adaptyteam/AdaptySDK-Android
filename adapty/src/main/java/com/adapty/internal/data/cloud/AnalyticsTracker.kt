@@ -16,5 +16,6 @@ internal interface AnalyticsTracker {
         subMap: Map<String, Any>? = null,
         onEventRegistered: suspend (AnalyticsEvent) -> Unit = {},
         completion: ErrorCallback? = null,
+        profileId: String? = null,
     )
 }

@@ -42,6 +42,7 @@ internal class AdaptyAttributionInteractor(
     private val cloudRepository: CloudRepository,
     private val cacheRepository: CacheRepository,
     private val installationStatusMapper: InstallRegistrationResponseDataMapper,
+    private val adaptyAttributionEnabled: Boolean,
 ) {
 
     private val registerInstallSemaphore = Semaphore(1)
@@ -69,7 +70,7 @@ internal class AdaptyAttributionInteractor(
     }
 
     private fun registerInstall(installData: InstallData?): Flow<Unit> {
-        if (installData == null || cacheRepository.getInstallRegistrationResponseData() != null)
+        if (!adaptyAttributionEnabled || installData == null || cacheRepository.getInstallRegistrationResponseData() != null)
             return flowOf(Unit)
 
         if (!registerInstallSemaphore.tryAcquire())
@@ -141,7 +142,13 @@ internal class AdaptyAttributionInteractor(
             }
     }
 
-    fun getCurrentInstallationStatus() = authInteractor.runWhenAuthDataSynced {
+    fun getCurrentInstallationStatus(): Flow<AdaptyInstallationStatus> =
+        if (adaptyAttributionEnabled)
+            getStoredInstallationStatus()
+        else
+            flowOf(AdaptyInstallationStatus.Determined.NotAvailable)
+
+    private fun getStoredInstallationStatus() = authInteractor.runWhenAuthDataSynced {
         val installData = cacheRepository.getInstallData()
             ?: return@runWhenAuthDataSynced AdaptyInstallationStatus.Determined.NotAvailable
 

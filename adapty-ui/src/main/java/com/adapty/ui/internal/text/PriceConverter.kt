@@ -6,87 +6,53 @@ import com.adapty.models.AdaptyPeriodUnit.MONTH
 import com.adapty.models.AdaptyPeriodUnit.WEEK
 import com.adapty.models.AdaptyPeriodUnit.YEAR
 import java.math.BigDecimal
-import java.math.RoundingMode
+import java.math.MathContext
 
 internal class PriceConverter {
 
-    fun toYearly(
+    fun pricePer(
         amount: BigDecimal,
         unit: AdaptyPeriodUnit,
         numberOfUnits: Int,
-    ): BigDecimal {
-        val unitsInYear = when (unit) {
-            YEAR -> 1
-            MONTH -> 12
-            WEEK -> 52
-            else -> 365
-        }
-        val divisor = numberOfUnits.toBigDecimal()
-        val multiplier = unitsInYear.toBigDecimal()
-        return amount.divide(divisor, 4, RoundingMode.CEILING) * multiplier
+        target: AdaptyPeriodUnit,
+        repeatCount: Int = 1,
+    ): BigDecimal? {
+        val (numerator, denominator) = length(unit, target) ?: return null
+        if (numberOfUnits <= 0 || repeatCount <= 0) return null
+        val divisor = numerator.toBigDecimal() * numberOfUnits.toBigDecimal() * repeatCount.toBigDecimal()
+        return amount.multiply(denominator.toBigDecimal()).divide(divisor, MathContext.DECIMAL128)
     }
 
-    fun toMonthly(
-        amount: BigDecimal,
-        unit: AdaptyPeriodUnit,
-        numberOfUnits: Int,
-    ): BigDecimal {
-        val divisor: BigDecimal
-        val multiplier: BigDecimal
+    private fun length(unit: AdaptyPeriodUnit, target: AdaptyPeriodUnit): Pair<Int, Int>? =
         when (unit) {
-            YEAR -> {
-                divisor = (12 * numberOfUnits).toBigDecimal()
-                multiplier = BigDecimal.ONE
+            DAY -> when (target) {
+                DAY -> 1 to 1
+                WEEK -> 1 to 7
+                MONTH -> 1 to 30
+                YEAR -> 1 to 365
+                else -> null
             }
-            MONTH -> {
-                divisor = numberOfUnits.toBigDecimal()
-                multiplier = BigDecimal.ONE
+            WEEK -> when (target) {
+                DAY -> 7 to 1
+                WEEK -> 1 to 1
+                MONTH -> 7 to 30
+                YEAR -> 1 to 52
+                else -> null
             }
-            WEEK -> {
-                divisor = (7 * numberOfUnits).toBigDecimal()
-                multiplier = 30.toBigDecimal()
+            MONTH -> when (target) {
+                DAY -> 30 to 1
+                WEEK -> 30 to 7
+                MONTH -> 1 to 1
+                YEAR -> 1 to 12
+                else -> null
             }
-            else -> {
-                divisor = numberOfUnits.toBigDecimal()
-                multiplier = 30.toBigDecimal()
+            YEAR -> when (target) {
+                DAY -> 365 to 1
+                WEEK -> 52 to 1
+                MONTH -> 12 to 1
+                YEAR -> 1 to 1
+                else -> null
             }
+            else -> null
         }
-        return amount.divide(divisor, 4, RoundingMode.CEILING) * multiplier
-    }
-
-    fun toWeekly(
-        amount: BigDecimal,
-        unit: AdaptyPeriodUnit,
-        numberOfUnits: Int,
-    ): BigDecimal {
-        if (unit == DAY) {
-            return amount.multiply(BigDecimal(7))
-                .divide(numberOfUnits.toBigDecimal(), 4, RoundingMode.CEILING)
-        }
-        if (unit == MONTH) {
-            return amount.multiply(BigDecimal(7))
-                .divide((30 * numberOfUnits).toBigDecimal(), 4, RoundingMode.CEILING)
-        }
-        val weeksInUnit = when (unit) {
-            YEAR -> 52
-            else -> 1
-        }
-        val divisor = (weeksInUnit * numberOfUnits).toBigDecimal()
-        return amount.divide(divisor, 4, RoundingMode.CEILING)
-    }
-
-    fun toDaily(
-        amount: BigDecimal,
-        unit: AdaptyPeriodUnit,
-        numberOfUnits: Int,
-    ): BigDecimal {
-        val daysInUnit = when (unit) {
-            YEAR -> 365
-            MONTH -> 30
-            WEEK -> 7
-            else -> 1
-        }
-        val divisor = (daysInUnit * numberOfUnits).toBigDecimal()
-        return amount.divide(divisor, 4, RoundingMode.CEILING)
-    }
 }

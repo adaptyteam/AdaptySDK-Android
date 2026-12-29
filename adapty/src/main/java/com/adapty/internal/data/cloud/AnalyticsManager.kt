@@ -27,12 +27,14 @@ internal class AnalyticsManager(
         subMap: Map<String, Any>?,
         onEventRegistered: suspend (AnalyticsEvent) -> Unit,
         completion: ErrorCallback?,
+        profileId: String?,
     ) {
         eventRecorder.trackEvent(
             eventName,
             subMap,
             { event -> eventQueueDispatcher.addToQueue(event) },
             completion,
+            profileId,
         )
     }
 }

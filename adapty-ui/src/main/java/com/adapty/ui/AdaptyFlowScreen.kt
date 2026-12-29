@@ -20,7 +20,6 @@ import com.adapty.ui.internal.ui.UserArgs
 import com.adapty.ui.internal.utils.FlowMode
 import com.adapty.ui.internal.utils.ProductLoadingFailureCallback
 import com.adapty.ui.internal.utils.getActivityOrNull
-import com.adapty.ui.internal.utils.getCurrentLocale
 import com.adapty.ui.internal.utils.initializeFlowStateAsync
 import com.adapty.ui.internal.utils.pinOnScreen
 import com.adapty.ui.internal.utils.unpinFromScreen
@@ -76,7 +75,7 @@ public fun AdaptyFlowScreen(
     val vmArgs = remember {
         FlowViewModelArgs.create(
             "${UUID.randomUUID().toString().hashCode()}",
-            context.getCurrentLocale(),
+            context,
         )
     } ?: return
 

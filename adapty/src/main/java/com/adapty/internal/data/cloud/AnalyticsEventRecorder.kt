@@ -37,11 +37,12 @@ internal class AnalyticsEventRecorder(
         subMap: Map<String, Any>?,
         onEventRegistered: suspend (AnalyticsEvent) -> Unit,
         completion: ErrorCallback?,
+        profileId: String?,
     ) {
         execute {
             flow {
                 if (eventName !in cacheRepository.netConfig.eventsExcludedFromRecording) {
-                    val event = createEvent(eventName, subMap)
+                    val event = createEvent(eventName, subMap, profileId ?: cacheRepository.getProfileId())
                     retainEvent(event)
                     onEventRegistered(event)
                 }
@@ -66,12 +67,12 @@ internal class AnalyticsEventRecorder(
         }
     }
 
-    private fun createEvent(eventName: String, subMap: Map<String, Any>?): AnalyticsEvent {
+    private fun createEvent(eventName: String, subMap: Map<String, Any>?, profileId: String): AnalyticsEvent {
         val createdAt = metaInfoRetriever.formatDateTimeGMT()
         return AnalyticsEvent(
             eventId = generateUuid(),
             eventName = eventName,
-            profileId = cacheRepository.getProfileId(),
+            profileId = profileId,
             sessionId = sessionId,
             deviceId = cacheRepository.getInstallationMetaId(),
             createdAt = createdAt,
@@ -95,9 +96,10 @@ internal class AnalyticsEventRecorder(
     }
 
     private suspend fun retainEvent(event: AnalyticsEvent) {
-        val isSystemLog = event.isSystemLog
+        val priority = AnalyticsEvent.Priority.ofEvent(event.eventName)
+        event.priority = priority
         dataLocalSemaphore.withPermit {
-            val (events, prevOrdinal) = cacheRepository.getAnalyticsData(isSystemLog)
+            val (events, prevOrdinal) = cacheRepository.getAnalyticsData(priority)
             val ordinal = prevOrdinal + 1
             event.ordinal = ordinal
             cacheRepository.saveAnalyticsData(
@@ -107,7 +109,7 @@ internal class AnalyticsEventRecorder(
                         .apply { add(event) },
                     ordinal,
                 ),
-                isSystemLog,
+                priority,
             )
         }
     }

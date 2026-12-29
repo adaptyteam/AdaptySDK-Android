@@ -4,10 +4,10 @@ import androidx.annotation.RestrictTo
 import com.adapty.internal.data.cache.CacheRepository
 import com.adapty.internal.data.cache.ResponseCacheKeyProvider
 import com.adapty.internal.data.cache.ResponseCacheKeys
+import com.adapty.internal.data.cache.VariationsAudience
 import com.adapty.internal.data.cloud.Request.Method.*
 import com.adapty.internal.data.models.AnalyticsEvent
 import com.adapty.internal.data.models.AnalyticsEvent.BackendAPIRequestData
-import com.adapty.internal.data.models.AttributionData
 import com.adapty.internal.data.models.InstallationMeta
 import com.adapty.internal.data.models.RestoreProductInfo
 import com.adapty.internal.data.models.InstallRegistrationData
@@ -132,8 +132,6 @@ internal class MainRequestFactory(
     private val sdkPrefix = "/sdk"
     private val inappsPrefix = "$sdkPrefix/in-apps"
     private val profilesPrefix = "$sdkPrefix/analytics/profiles"
-    private val integrationPrefix = "$sdkPrefix/integration"
-    private val attributionPrefix = "$sdkPrefix/attribution"
     private val purchasePrefix = "$sdkPrefix/purchase"
     private val eventsPrefix = "$sdkPrefix/events"
 
@@ -172,19 +170,6 @@ internal class MainRequestFactory(
                 addResponseCacheKeys(responseCacheKeyProvider.forGetProfile())
                 currentDataWhenSent = Request.CurrentDataWhenSent.create(profileId)
                 systemLog = BackendAPIRequestData.UpdateProfile.create()
-            }
-        }
-
-    fun setIntegrationIdentifiersRequest(keyValues: Map<String, String>) =
-        cacheRepository.getProfileId().let { profileId ->
-            buildRequest(POST) {
-                body = gson.toJson(
-                    SetIntegrationIdRequest.create(profileId, keyValues)
-                )
-                endPoint = "$integrationPrefix/profile/set/integration-identifiers/"
-                    .also { endpointTemplate = it }
-                headers += listOf(Request.Header("Content-type", "application/json"))
-                systemLog = BackendAPIRequestData.SetIntegrationId.create(keyValues)
             }
         }
 
@@ -265,33 +250,30 @@ internal class MainRequestFactory(
         systemLog = BackendAPIRequestData.GetProducts.create()
     }
 
-    fun getOnboardingVariationsRequest(id: String, locale: String, segmentId: String) =
+    fun getOnboardingVariationsRequest(id: String, locale: String, audience: VariationsAudience) =
         cacheRepository.getProfileId().let { profileId ->
             buildRequest(GET) {
-                val crossPlacementEligibility =
-                    cacheRepository.getCrossPlacementInfo()?.placementWithVariationMap?.isEmpty() ?: false
                 val payloadHash = payloadProvider.getPayloadHashForOnboardingRequest(
                     locale,
-                    segmentId,
-                    crossPlacementEligibility,
+                    audience.segmentId,
+                    audience.crossPlacementEligible,
                 )
                 endPoint = "$inappsPrefix/$apiKeyPrefix/onboarding/variations/$id/$payloadHash/${cacheRepository.getDisableCacheQueryParamOrEmpty()}"
                 endpointTemplate = "$inappsPrefix/$apiKeyPrefix/onboarding/variations/id/payloadHash/"
                 headers += listOfNotNull(
-                    Request.Header("adapty-profile-segment-hash", segmentId),
-                    Request.Header("adapty-cross-placement-eligibility", "$crossPlacementEligibility"),
+                    Request.Header("adapty-profile-segment-hash", audience.segmentId),
+                    Request.Header("adapty-cross-placement-eligibility", "${audience.crossPlacementEligible}"),
                     Request.Header("adapty-onboarding-locale", locale),
                 )
                 currentDataWhenSent = Request.CurrentDataWhenSent.create(profileId)
-                systemLog = BackendAPIRequestData.GetOnboardingVariations.create(apiKeyPrefix, id, locale, segmentId, payloadHash)
+                systemLog = BackendAPIRequestData.GetOnboardingVariations.create(apiKeyPrefix, id, locale, audience.segmentId, payloadHash)
             }
         }
 
     fun getOnboardingByVariationIdRequest(id: String, locale: String, segmentId: String, variationId: String) =
         cacheRepository.getProfileId().let { profileId ->
             buildRequest(GET) {
-                val crossPlacementEligibility =
-                    cacheRepository.getCrossPlacementInfo()?.placementWithVariationMap?.isEmpty() ?: false
+                val crossPlacementEligibility = cacheRepository.isCrossPlacementEligible()
                 val payloadHash = payloadProvider.getPayloadHashForOnboardingRequest(
                     locale,
                     segmentId,
@@ -307,16 +289,14 @@ internal class MainRequestFactory(
             }
         }
 
-    fun getFlowVariationsRequest(id: String, segmentId: String) =
+    fun getFlowVariationsRequest(id: String, audience: VariationsAudience) =
         cacheRepository.getProfileId().let { profileId ->
             buildRequest(GET) {
                 val builderVersion = metaInfoRetriever.builderVersion
-                val crossPlacementEligibility =
-                    cacheRepository.getCrossPlacementInfo()?.placementWithVariationMap?.isEmpty() ?: false
                 val payloadHash = payloadProvider.getPayloadHashForFlowVariationsRequest(
-                    segmentId,
+                    audience.segmentId,
                     builderVersion,
-                    crossPlacementEligibility,
+                    audience.crossPlacementEligible,
                 )
                 endPoint = "$inappsPrefix/$apiKeyPrefix/flow/variations/$id/$payloadHash/${cacheRepository.getDisableCacheQueryParamOrEmpty()}"
                 endpointTemplate = "$inappsPrefix/$apiKeyPrefix/flow/variations/id/payloadHash/"
@@ -325,11 +305,11 @@ internal class MainRequestFactory(
                     metaInfoRetriever.builderSchemaVersion?.let { schemaVersion ->
                         Request.Header("adapty-builder-schema-version", schemaVersion)
                     },
-                    Request.Header("adapty-profile-segment-hash", segmentId),
-                    Request.Header("adapty-cross-placement-eligibility", "$crossPlacementEligibility"),
+                    Request.Header("adapty-profile-segment-hash", audience.segmentId),
+                    Request.Header("adapty-cross-placement-eligibility", "${audience.crossPlacementEligible}"),
                 )
                 currentDataWhenSent = Request.CurrentDataWhenSent.create(profileId)
-                systemLog = BackendAPIRequestData.GetFlowVariations.create(apiKeyPrefix, id, segmentId, payloadHash)
+                systemLog = BackendAPIRequestData.GetFlowVariations.create(apiKeyPrefix, id, audience.segmentId, payloadHash)
             }
         }
 
@@ -364,20 +344,6 @@ internal class MainRequestFactory(
             },
         )
         systemLog = BackendAPIRequestData.GetFlowBuilder.create(flowId, versionId)
-    }
-
-    fun updateExternalAttributionRequest(
-        attributionData: AttributionData,
-    ) = cacheRepository.getProfileId().let { profileId ->
-        buildRequest(POST) {
-            endPoint = "$attributionPrefix/profile/set/data/"
-                .also { endpointTemplate = it }
-            body = gson.toJson(attributionData)
-            headers += listOf(Request.Header("Content-type", "application/json"))
-            addResponseCacheKeys(responseCacheKeyProvider.forGetProfile())
-            currentDataWhenSent = Request.CurrentDataWhenSent.create(profileId)
-            systemLog = BackendAPIRequestData.SetExternalAttribution.create(attributionData)
-        }
     }
 
     fun setVariationIdRequest(transactionId: String, variationId: String) =

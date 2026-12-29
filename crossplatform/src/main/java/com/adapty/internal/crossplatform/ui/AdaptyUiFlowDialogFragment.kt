@@ -32,6 +32,8 @@ class AdaptyUiFlowDialogFragment : DialogFragment() {
 
     private val flowUiManager: FlowUiManager? by safeInject()
 
+    internal var closed = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setStyle(STYLE_NO_FRAME, R.style.AdaptyVisualPaywallTheme)
@@ -58,6 +60,13 @@ class AdaptyUiFlowDialogFragment : DialogFragment() {
         super.onViewCreated(view, savedInstanceState)
 
         val viewId = arguments?.getString(VIEW_ID) ?: kotlin.run {
+            dismissAllowingStateLoss()
+            return
+        }
+
+        val isRestored = savedInstanceState != null
+        if (closed || (isRestored && flowUiManager?.getData(viewId)?.dismissed == true)) {
+            closed = true
             dismissAllowingStateLoss()
             return
         }
@@ -90,8 +99,10 @@ class AdaptyUiFlowDialogFragment : DialogFragment() {
     }
 
     private fun closeView() {
+        closed = true
+        arguments?.getString(VIEW_ID)?.let { flowUiManager?.shownEmbeddedView?.clear(it) }
         flowUiManager?.clearCurrentView()
-        dismiss()
+        dismissAllowingStateLoss()
     }
 
     fun close() {
@@ -99,9 +110,8 @@ class AdaptyUiFlowDialogFragment : DialogFragment() {
     }
 
     override fun onDestroy() {
-        val isChangingConfigurations = activity?.isChangingConfigurations == true
-        if (!isChangingConfigurations) {
-            flowUiManager?.isShown = false
+        if (isRemoving && !closed) {
+            arguments?.getString(VIEW_ID)?.let { flowUiManager?.shownEmbeddedView?.clear(it) }
         }
         super.onDestroy()
     }

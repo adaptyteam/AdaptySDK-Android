@@ -16,6 +16,9 @@ internal class FlowUiData(
     val enableSafeAreaPaddings: Boolean,
     val view: AdaptyUiFlowView,
 ) {
+    @Volatile
+    var dismissed = false
+
     constructor(
         config: AdaptyUI.FlowConfiguration,
         products: List<AdaptyPaywallProduct>?,

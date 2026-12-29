@@ -2,6 +2,9 @@ package com.adapty.internal.domain
 
 import androidx.annotation.RestrictTo
 import com.adapty.internal.data.cache.CacheRepository
+import com.adapty.internal.data.cache.VariationsAudience
+import com.adapty.internal.data.cache.VariationsSlot
+import com.adapty.internal.data.cache.cachedVariationsOutrank
 import com.adapty.internal.data.models.Variation
 import com.adapty.internal.utils.DEFAULT_PLACEMENT_LOCALE
 import com.adapty.internal.utils.orDefault
@@ -12,18 +15,20 @@ internal class PlacementLocalReader(
     private val drawer: VariationDrawer,
 ) {
 
-    fun readVariationFromCache(placementId: String, locales: Set<String>, variationType: VariationType, maxAgeMillis: Long? = null): Variation? {
+    fun readVariationFromCache(placementId: String, locales: Set<String>, variationType: VariationType, slots: List<VariationsSlot>, maxAgeMillis: Long? = null, audience: VariationsAudience? = null, segmentId: String? = null): Variation? {
         val pinnedVariationId = cacheRepository.getCrossPlacementInfo()?.placementWithVariationMap?.get(placementId)
         if (pinnedVariationId != null) {
             return readVariationByIdFromCache(placementId, locales, pinnedVariationId, variationType)
         }
-        cacheRepository.getRawVariations(placementId, locales, variationType, maxAgeMillis)?.let { variations ->
-            val profileId = cacheRepository.getProfileId()
-            val locale = locales.firstOrNull() ?: DEFAULT_PLACEMENT_LOCALE
-            return runCatching {
+        val profileId = cacheRepository.getProfileId()
+        val locale = locales.firstOrNull() ?: DEFAULT_PLACEMENT_LOCALE
+        for (slot in slots) {
+            val variations = cacheRepository.getRawVariations(placementId, locales, variationType, slot, maxAgeMillis, audience, segmentId) ?: continue
+            runCatching {
                 drawer.extractSingleVariation(variations.data, profileId, placementId, locale, PlacementSource.Cache, variationType)
-            }.getOrNull()
+            }.onSuccess { variation -> return variation }
         }
+        if (audience != null || cacheRepository.hasRawVariations(placementId, locales, variationType)) return null
         return readLegacyVariation(placementId, locales, variationType, maxAgeMillis)
     }
 
@@ -32,17 +37,17 @@ internal class PlacementLocalReader(
         return cacheRepository.getVariation(placementId, locales, variationType, maxAgeMillis)
     }
 
-    fun readVariationFromCache(placementId: String, locale: String, variationType: VariationType, maxAgeMillis: Long? = null): Variation? =
-        readVariationFromCache(placementId, setOf(locale), variationType, maxAgeMillis)
-
     fun readVariationByIdFromCache(placementId: String, locales: Set<String>, variationId: String, variationType: VariationType, maxAgeMillis: Long? = null): Variation? {
         cacheRepository.getRawSingleVariation(variationId, locales, variationType, maxAgeMillis)
             ?.let { variation ->
                 drawer.sendVariationAssignedEvent(variation, variationType)
                 return variation
             }
-        cacheRepository.getRawVariations(placementId, locales, variationType, maxAgeMillis)
-            ?.data?.firstOrNull { variation -> variation.variationId == variationId }
+        VariationsSlot.values()
+            .firstNotNullOfOrNull { slot ->
+                cacheRepository.getRawVariations(placementId, locales, variationType, slot, maxAgeMillis)
+                    ?.data?.firstOrNull { variation -> variation.variationId == variationId }
+            }
             ?.let { variation ->
                 drawer.sendVariationAssignedEvent(variation, variationType)
                 return variation
@@ -51,12 +56,14 @@ internal class PlacementLocalReader(
             ?.takeIf { variation -> variation.variationId == variationId }
     }
 
-    fun getCachedVariationsSnapshotAt(placementId: String, locale: String, variationType: VariationType): Long? =
-        cacheRepository.getRawVariationsSnapshotAt(placementId, variationType)
-            ?: cacheRepository.getVariation(placementId, setOf(locale, DEFAULT_PLACEMENT_LOCALE), variationType)?.snapshotAt
+    fun cachedVariationsOutrank(placementId: String, locale: String, variationType: VariationType, snapshotAt: Long, audience: VariationsAudience?): Boolean =
+        cacheRepository.rawVariationsOutrank(placementId, variationType, snapshotAt, audience)
+            ?: cacheRepository.getVariation(placementId, setOf(locale, DEFAULT_PLACEMENT_LOCALE), variationType)
+                ?.let { legacy -> cachedVariationsOutrank(null, legacy.snapshotAt, audience, snapshotAt, cacheRepository.getCurrentAudience()) }
+            ?: false
 
     fun selectFromCacheOrFallbackFile(placementId: String, locale: String, variationType: VariationType, placementSource: PlacementSource): Variation? {
-        val cachedVariation = readVariationFromCache(placementId, setOf(locale, DEFAULT_PLACEMENT_LOCALE), variationType)
+        val cachedVariation = readVariationFromCache(placementId, setOf(locale, DEFAULT_PLACEMENT_LOCALE), variationType, listOf(VariationsSlot.DEFAULT_AUDIENCE))
             ?: return drawFromFallbackFileOrNull(placementId, locale, placementSource, variationType)
 
         if (cachedVariation.snapshotAt >= cacheRepository.getFallbackFileSnapshotAt().orDefault())

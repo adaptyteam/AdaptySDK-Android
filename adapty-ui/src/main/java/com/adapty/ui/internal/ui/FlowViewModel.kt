@@ -4,6 +4,7 @@
 package com.adapty.ui.internal.ui
 
 import android.app.Activity
+import android.content.Context
 import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -51,6 +52,7 @@ import com.adapty.ui.internal.store.TimerEffectHandler
 import com.adapty.ui.internal.store.buildInitialState
 import com.adapty.ui.internal.store.reduce
 import com.adapty.ui.internal.text.PriceConverter
+import com.adapty.ui.internal.text.storeLocale
 import com.adapty.ui.internal.text.StringId
 import com.adapty.ui.internal.text.TagResolver
 import com.adapty.ui.internal.text.TextResolver
@@ -288,22 +290,23 @@ internal class FlowViewModelArgs(
     companion object {
         fun create(
             flowKey: String,
-            locale: Locale,
+            context: Context,
         ) =
             runCatching {
                 val mediaFetchService = Dependencies.injectInternal<MediaFetchService>()
                 val cacheRepository = Dependencies.injectInternal<CacheRepository>()
                 val metaInfoRetriever = Dependencies.injectInternal<MetaInfoRetriever>()
                 val isObserverMode = Dependencies.injectInternal<Boolean>(OBSERVER_MODE)
-                val priceFormatter = Dependencies.injectInternal<PriceFormatter>(locale.toString()) {
-                    DIObject({ PriceFormatter(locale) })
+                val storeLocale = storeLocale(context)
+                val priceFormatter = Dependencies.injectInternal<PriceFormatter>(storeLocale.toString()) {
+                    DIObject({ PriceFormatter(storeLocale) })
                 }
                 val priceConverter = PriceConverter()
                 val tagResolver = TagResolver(
                     priceFormatter,
                     priceConverter,
                     AdaptyUiTagResolver.Default,
-                    locale,
+                    storeLocale,
                 )
                 val textResolver = TextResolver(tagResolver)
                 val stateHandlers = Dependencies.injectInternal<FlowStateHandlers>()

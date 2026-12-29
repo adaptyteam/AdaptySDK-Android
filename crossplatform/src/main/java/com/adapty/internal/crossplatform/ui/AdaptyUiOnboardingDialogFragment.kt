@@ -33,6 +33,8 @@ class AdaptyUiOnboardingDialogFragment : DialogFragment() {
 
     private val onboardingUiManager: OnboardingUiManager? by safeInject()
 
+    internal var closed = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setStyle(STYLE_NO_FRAME, R.style.AdaptyVisualPaywallTheme)
@@ -69,6 +71,13 @@ class AdaptyUiOnboardingDialogFragment : DialogFragment() {
             return
         }
 
+        val isRestored = savedInstanceState != null
+        if (closed || (isRestored && onboardingUiManager?.getData(viewId)?.dismissed == true)) {
+            closed = true
+            dismissAllowingStateLoss()
+            return
+        }
+
         with(onboardingView) {
             val currentData = onboardingUiManager?.getData(viewId)
                 ?: kotlin.run {
@@ -97,8 +106,10 @@ class AdaptyUiOnboardingDialogFragment : DialogFragment() {
     }
 
     private fun closeView() {
+        closed = true
+        arguments?.getString(VIEW_ID)?.let { onboardingUiManager?.shownEmbeddedView?.clear(it) }
         onboardingUiManager?.clearCurrentView()
-        dismiss()
+        dismissAllowingStateLoss()
     }
 
     fun close() {
@@ -106,9 +117,8 @@ class AdaptyUiOnboardingDialogFragment : DialogFragment() {
     }
 
     override fun onDestroy() {
-        val isChangingConfigurations = activity?.isChangingConfigurations == true
-        if (!isChangingConfigurations) {
-            onboardingUiManager?.isShown = false
+        if (isRemoving && !closed) {
+            arguments?.getString(VIEW_ID)?.let { onboardingUiManager?.shownEmbeddedView?.clear(it) }
         }
         super.onDestroy()
     }

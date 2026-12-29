@@ -1,6 +1,7 @@
 package com.adapty.internal.domain
 
 import android.app.Activity
+import android.os.Build
 import androidx.annotation.RestrictTo
 import com.adapty.errors.AdaptyError
 import com.adapty.errors.AdaptyErrorCode.*
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import java.lang.ref.WeakReference
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -252,7 +254,11 @@ internal class PurchasesInteractor(
             }
     }
 
-    private val pendingPurchasesInProgress = ConcurrentHashMap.newKeySet<String>()
+    private val pendingPurchasesInProgress = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        ConcurrentHashMap.newKeySet<String>()
+    } else {
+        Collections.newSetFromMap(ConcurrentHashMap())
+    }
 
     private fun validatePendingPurchase(
         purchaseToken: String,

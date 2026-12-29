@@ -185,7 +185,7 @@ internal fun adjustRadialColorStops(
     var mapped = colorStops.map { (stop, color) ->
         (startRadiusPx + stop * (endRadiusPx - startRadiusPx)) / shaderRadius to color
     }
-    if (endRadiusPx < startRadiusPx) mapped = mapped.reversed()
+    if (endRadiusPx < startRadiusPx) mapped = mapped.asReversed()
     val result = mutableListOf<Pair<Float, Color>>()
     for ((i, pair) in mapped.withIndex()) {
         val (stop, color) = pair

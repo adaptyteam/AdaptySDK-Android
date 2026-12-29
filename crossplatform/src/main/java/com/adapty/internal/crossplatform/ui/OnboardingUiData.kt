@@ -7,6 +7,9 @@ internal class OnboardingUiData(
     val view: AdaptyUiOnboardingView,
 ) {
 
+    @Volatile
+    var dismissed = false
+
     operator fun component1() = config
 
     operator fun component2() = view

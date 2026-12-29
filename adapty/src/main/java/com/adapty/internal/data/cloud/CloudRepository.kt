@@ -2,6 +2,7 @@ package com.adapty.internal.data.cloud
 
 import androidx.annotation.RestrictTo
 import com.adapty.errors.AdaptyErrorCode
+import com.adapty.internal.data.cache.VariationsAudience
 import com.adapty.internal.data.models.*
 import com.adapty.internal.data.models.requests.ValidateReceiptRequest
 import com.adapty.internal.domain.VariationType
@@ -34,13 +35,13 @@ internal class CloudRepository(
     fun getVariations(
         id: String,
         locale: String,
-        segmentId: String,
+        audience: VariationsAudience,
         variationType: VariationType,
     ): Response<Variations> =
         httpClient.newCall(
             when (variationType) {
-                VariationType.Onboarding -> mainRequestFactory.getOnboardingVariationsRequest(id, locale, segmentId)
-                VariationType.Flow -> mainRequestFactory.getFlowVariationsRequest(id, segmentId)
+                VariationType.Onboarding -> mainRequestFactory.getOnboardingVariationsRequest(id, locale, audience)
+                VariationType.Flow -> mainRequestFactory.getFlowVariationsRequest(id, audience)
             },
             Variations::class.java,
         )
@@ -179,19 +180,6 @@ internal class CloudRepository(
             mainRequestFactory.updateProfileRequest(params, installationMeta, ipv4Address),
             ProfileDto::class.java
         )
-
-    fun updateExternalAttribution(attributionData: AttributionData): Response<ProfileDto> =
-        httpClient.newCall(
-            mainRequestFactory.updateExternalAttributionRequest(attributionData),
-            ProfileDto::class.java
-        )
-
-    fun setIntegrationIdentifiers(keyValues: Map<String, String>) {
-        httpClient.newCall<Any>(
-            mainRequestFactory.setIntegrationIdentifiersRequest(keyValues),
-            Any::class.java
-        )
-    }
 
     fun setVariationId(transactionId: String, variationId: String) {
         httpClient.newCall<Any>(

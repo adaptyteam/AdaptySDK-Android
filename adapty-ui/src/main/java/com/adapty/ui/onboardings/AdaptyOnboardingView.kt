@@ -209,11 +209,11 @@ public class AdaptyOnboardingView @JvmOverloads constructor(
         }
 
         addOnAttachStateChangeListener(object : OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View?) {
+            override fun onViewAttachedToWindow(v: View) {
                 executePendingActions()
             }
 
-            override fun onViewDetachedFromWindow(v: View?) {
+            override fun onViewDetachedFromWindow(v: View) {
                 pendingActions.clear()
             }
         })

@@ -30,20 +30,6 @@ public class PriceFormatter internal constructor(
         },
     )
 
-    public fun format(pricingPhase: PricingPhase): String {
-        return formatPriceMicrosExcludingZero(
-            pricingPhase.priceAmountMicros,
-            pricingPhase.formattedPrice,
-        )
-    }
-
-    public fun format(oneTimeOfferDetails: OneTimePurchaseOfferDetails): String {
-        return formatPriceMicrosExcludingZero(
-            oneTimeOfferDetails.priceAmountMicros,
-            oneTimeOfferDetails.formattedPrice,
-        )
-    }
-
     public fun format(newPriceValue: BigDecimal, originalFormattedPrice: String): String {
         return try {
             val newPriceBigInt = newPriceValue.toBigIntegerExact()
@@ -84,18 +70,6 @@ public class PriceFormatter internal constructor(
         return replacePrice(formattedNumber, originalFormattedPrice)
     }
 
-    private fun formatPriceMicrosExcludingZero(priceMicros: Long, originalFormattedPrice: String): String {
-        if (priceMicros == 0L)
-            return originalFormattedPrice
-        return formatPriceMicros(priceMicros, originalFormattedPrice)
-    }
-
-    private fun formatPriceMicros(priceMicros: Long, originalFormattedPrice: String): String {
-        val priceValue = BigDecimal.valueOf(priceMicros)
-            .divide(DIVIDER)
-        return format(priceValue, originalFormattedPrice)
-    }
-
     private fun replacePrice(formattedNumber: String, originalFormattedPrice: String): String {
         val range = findPriceValueRange(originalFormattedPrice)
         return if (range.first > -1 && range.last in range.first until originalFormattedPrice.length) {
@@ -123,7 +97,6 @@ public class PriceFormatter internal constructor(
     private fun Char.isDirectionMark() = this in DIRECTION_MARKS
 
     private companion object {
-        val DIVIDER = BigDecimal.valueOf(1_000_000L)
         val DIRECTION_MARKS = setOf('\u200f', '\u200e', '\u061c')
     }
 }

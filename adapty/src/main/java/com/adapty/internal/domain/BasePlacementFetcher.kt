@@ -6,6 +6,7 @@ import androidx.annotation.RestrictTo
 import com.adapty.errors.AdaptyError
 import com.adapty.errors.AdaptyErrorCode
 import com.adapty.internal.data.cache.CacheRepository
+import com.adapty.internal.data.cache.VariationsSlot
 import com.adapty.internal.data.cloud.CloudRepository
 import com.adapty.internal.data.models.FlowDto
 import com.adapty.internal.data.models.Onboarding
@@ -53,22 +54,22 @@ internal class BasePlacementFetcher(
 ) {
 
     fun fetchOnboarding(id: String, locale: String, fetchPolicy: AdaptyPlacementFetchPolicy, loadTimeout: Int): Flow<Onboarding> =
-        resolveWithFetchPolicy(id, locale, fetchPolicy, VariationType.Onboarding) {
+        resolveWithFetchPolicy(id, locale, fetchPolicy, VariationType.Onboarding, targeted = true) {
             resolveVariationTargeted(id, locale, loadTimeout, generateUuid(), VariationType.Onboarding)
         }.filterVariationByTypeOrError { "current variation is not an onboarding" }
 
     fun fetchFlow(id: String, fetchPolicy: AdaptyPlacementFetchPolicy, loadTimeout: Int): Flow<FlowDto> =
-        resolveWithFetchPolicy(id, DEFAULT_PLACEMENT_LOCALE, fetchPolicy, VariationType.Flow) {
+        resolveWithFetchPolicy(id, DEFAULT_PLACEMENT_LOCALE, fetchPolicy, VariationType.Flow, targeted = true) {
             resolveVariationTargeted(id, DEFAULT_PLACEMENT_LOCALE, loadTimeout, generateUuid(), VariationType.Flow)
         }.filterVariationByTypeOrError { "current variation is not a flow" }
 
     fun fetchFlowUntargeted(id: String, fetchPolicy: AdaptyPlacementFetchPolicy): Flow<FlowDto> =
-        resolveWithFetchPolicy(id, DEFAULT_PLACEMENT_LOCALE, fetchPolicy, VariationType.Flow) {
+        resolveWithFetchPolicy(id, DEFAULT_PLACEMENT_LOCALE, fetchPolicy, VariationType.Flow, targeted = false) {
             resolveVariationUntargeted(id, DEFAULT_PLACEMENT_LOCALE, VariationType.Flow)
         }.filterVariationByTypeOrError { "current variation is not a flow" }
 
     fun fetchOnboardingUntargeted(id: String, locale: String, fetchPolicy: AdaptyPlacementFetchPolicy): Flow<Onboarding> =
-        resolveWithFetchPolicy(id, locale, fetchPolicy, VariationType.Onboarding) {
+        resolveWithFetchPolicy(id, locale, fetchPolicy, VariationType.Onboarding, targeted = false) {
             resolveVariationUntargeted(id, locale, VariationType.Onboarding)
         }.filterVariationByTypeOrError { "current variation is not an onboarding" }
 
@@ -121,7 +122,7 @@ internal class BasePlacementFetcher(
             return
         }
 
-        val (response, profile) = cloudGateway.fetchVariations(placementId, locale, variationType)
+        val (response, _, audience) = cloudGateway.fetchVariations(placementId, locale, variationType)
 
         if (response.request.currentDataWhenSent?.profileId != cacheRepository.getProfileId())
             throw AdaptyError(
@@ -131,7 +132,7 @@ internal class BasePlacementFetcher(
 
         val variations = response.data
         response.rawBody?.let { rawBody ->
-            cacheRepository.saveRawVariations(placementId, variationType, rawBody, locale, profile.segmentId, variations.snapshotAt)
+            cacheRepository.saveRawVariations(placementId, variationType, rawBody, locale, audience, variations.snapshotAt)
         }
     }
 
@@ -158,6 +159,7 @@ internal class BasePlacementFetcher(
         locale: String,
         fetchPolicy: AdaptyPlacementFetchPolicy,
         variationType: VariationType,
+        targeted: Boolean,
         fetchFromCloud: () -> Flow<Variation>,
     ): Flow<Variation> {
         val cacheFlow = when (fetchPolicy) {
@@ -165,7 +167,7 @@ internal class BasePlacementFetcher(
                 getPinnedVariationFromCache(placementId, locale, variationType)
             else -> {
                 val maxAgeMillis = (fetchPolicy as? AdaptyPlacementFetchPolicy.ReturnCacheDataIfNotExpiredElseLoad)?.maxAgeMillis
-                getVariationFromCache(placementId, locale, variationType, maxAgeMillis)
+                getVariationFromCache(placementId, locale, variationType, maxAgeMillis, targeted)
             }
         }
         return cacheFlow
@@ -218,7 +220,7 @@ internal class BasePlacementFetcher(
             return resolveVariationByIdOnBackendError(placementId, locale, assignedVariationId, variationType, canUseFallbackServer, mainError, budget)
         }
 
-        localReader.readVariationFromCache(placementId, setOf(locale, DEFAULT_PLACEMENT_LOCALE), variationType)
+        localReader.readVariationFromCache(placementId, setOf(locale, DEFAULT_PLACEMENT_LOCALE), variationType, listOf(VariationsSlot.TARGETED, VariationsSlot.DEFAULT_AUDIENCE), segmentId = cacheRepository.getProfile()?.segmentId)
             ?.let { return it }
 
         val fallbackServerResult = if (canUseFallbackServer) {
@@ -228,6 +230,9 @@ internal class BasePlacementFetcher(
         } else null
 
         localReader.drawFromFallbackFileOrNull(placementId, locale, PlacementSource.Fallback.Local, variationType)
+            ?.let { return it }
+
+        localReader.readVariationFromCache(placementId, setOf(locale, DEFAULT_PLACEMENT_LOCALE), variationType, listOf(VariationsSlot.TARGETED))
             ?.let { return it }
 
         throw fallbackServerResult?.exceptionOrNull() ?: mainError
@@ -277,7 +282,7 @@ internal class BasePlacementFetcher(
                 }
         }
 
-        val (response, profile) = cloudGateway.fetchVariations(placementId, locale, variationType)
+        val (response, profile, audience) = cloudGateway.fetchVariations(placementId, locale, variationType)
         currentCoroutineContext().ensureActive()
 
         val (variations, request) = response
@@ -288,13 +293,12 @@ internal class BasePlacementFetcher(
                 adaptyErrorCode = AdaptyErrorCode.PROFILE_WAS_CHANGED
             )
 
-        val cachedSnapshotAt = localReader.getCachedVariationsSnapshotAt(placementId, locale, variationType)
-        if (cachedSnapshotAt != null && variations.snapshotAt < cachedSnapshotAt) {
-            localReader.readVariationFromCache(placementId, setOf(locale, DEFAULT_PLACEMENT_LOCALE), variationType)?.let { cached -> return cached }
+        if (localReader.cachedVariationsOutrank(placementId, locale, variationType, variations.snapshotAt, audience)) {
+            localReader.readVariationFromCache(placementId, setOf(locale, DEFAULT_PLACEMENT_LOCALE), variationType, listOf(VariationsSlot.TARGETED))?.let { cached -> return cached }
         }
 
         response.rawBody?.let { rawBody ->
-            cacheRepository.saveRawVariations(placementId, variationType, rawBody, locale, profile.segmentId, variations.snapshotAt)
+            cacheRepository.saveRawVariations(placementId, variationType, rawBody, locale, audience, variations.snapshotAt)
         }
         return drawer.extractSingleVariation(
             variations.data,
@@ -329,9 +333,8 @@ internal class BasePlacementFetcher(
             .mapLatest {
                 val response = cloudRepository.getVariationsUntargeted(id, locale, variationType)
                 val variations = response.data
-                val cachedSnapshotAt = localReader.getCachedVariationsSnapshotAt(id, locale, variationType)
-                if (cachedSnapshotAt != null && variations.snapshotAt < cachedSnapshotAt) {
-                    localReader.readVariationFromCache(id, locale, variationType)?.let { cached -> return@mapLatest cached }
+                if (localReader.cachedVariationsOutrank(id, locale, variationType, variations.snapshotAt, null)) {
+                    localReader.readVariationFromCache(id, setOf(locale), variationType, listOf(VariationsSlot.DEFAULT_AUDIENCE))?.let { cached -> return@mapLatest cached }
                 }
                 response.rawBody?.let { rawBody ->
                     cacheRepository.saveRawVariations(id, variationType, rawBody, locale, null, variations.snapshotAt)
@@ -351,13 +354,16 @@ internal class BasePlacementFetcher(
             emit(pinnedVariationId?.let { localReader.readVariationByIdFromCache(placementId, setOf(locale, DEFAULT_PLACEMENT_LOCALE), it, variationType) })
         }
 
-    private fun getVariationFromCache(placementId: String, locale: String, variationType: VariationType, maxAgeMillis: Long?) =
+    private fun getVariationFromCache(placementId: String, locale: String, variationType: VariationType, maxAgeMillis: Long?, targeted: Boolean) =
         flow {
-            if (cacheRepository.getProfile()?.isTestUser == true) {
+            val profile = cacheRepository.getProfile()
+            if (profile?.isTestUser == true) {
                 emit(null)
                 return@flow
             }
-            val cachedVariation = localReader.readVariationFromCache(placementId, setOf(locale, DEFAULT_PLACEMENT_LOCALE), variationType, maxAgeMillis)
+            val audience = if (targeted) cacheRepository.getCurrentAudience() else null
+            val slot = if (targeted) VariationsSlot.TARGETED else VariationsSlot.DEFAULT_AUDIENCE
+            val cachedVariation = localReader.readVariationFromCache(placementId, setOf(locale, DEFAULT_PLACEMENT_LOCALE), variationType, listOf(slot), maxAgeMillis, audience)
             emit(cachedVariation)
         }
 

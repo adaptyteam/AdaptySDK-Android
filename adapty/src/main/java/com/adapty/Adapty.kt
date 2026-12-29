@@ -467,9 +467,9 @@ public object Adapty {
     /**
      * To set external attribution data for the profile, use this method.
      *
-     * The callback is invoked after the backend accepts the data for asynchronous
-     * processing. A successful result does not mean that the data has already been
-     * processed or that the profile has already been updated.
+     * A successful result means that the data is saved on the device and will be sent
+     * to the backend. It does not mean that the data has already been processed
+     * or that the profile has already been updated.
      *
      * Should not be called before [activate]
      *
@@ -493,9 +493,9 @@ public object Adapty {
     /**
      * To set external attribution data for the profile, use this method.
      *
-     * The callback is invoked after the backend accepts the data for asynchronous
-     * processing. A successful result does not mean that the data has already been
-     * processed or that the profile has already been updated.
+     * A successful result means that the data is saved on the device and will be sent
+     * to the backend. It does not mean that the data has already been processed
+     * or that the profile has already been updated.
      *
      * Should not be called before [activate]
      *

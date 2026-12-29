@@ -26,7 +26,6 @@ import com.adapty.ui.internal.utils.LOG_PREFIX
 import com.adapty.ui.internal.utils.FlowMode
 import com.adapty.ui.internal.utils.ProductLoadingFailureCallback
 import com.adapty.ui.internal.utils.getActivityOrNull
-import com.adapty.ui.internal.utils.getCurrentLocale
 import com.adapty.ui.internal.utils.log
 import com.adapty.ui.internal.utils.completePresentationRequest
 import com.adapty.ui.internal.utils.initializeFlowStateAsync
@@ -67,7 +66,7 @@ public class AdaptyFlowView @JvmOverloads constructor(
     private val viewModelArgs: FlowViewModelArgs? by lazy {
         FlowViewModelArgs.create(
             "${UUID.randomUUID().toString().hashCode()}",
-            context.getCurrentLocale(),
+            context,
         )
     }
 
@@ -281,12 +280,12 @@ public class AdaptyFlowView @JvmOverloads constructor(
             action()
         } else {
             addOnAttachStateChangeListener(object: OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(v: View?) {
+                override fun onViewAttachedToWindow(v: View) {
                     action()
                     removeOnAttachStateChangeListener(this)
                 }
 
-                override fun onViewDetachedFromWindow(v: View?) {
+                override fun onViewDetachedFromWindow(v: View) {
                     removeOnAttachStateChangeListener(this)
                 }
             })

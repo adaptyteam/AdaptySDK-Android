@@ -5,6 +5,7 @@ import androidx.annotation.RestrictTo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.adapty.internal.data.cache.CacheRepository
+import com.adapty.internal.data.cloud.AnalyticsEventQueueDispatcher
 import com.adapty.internal.data.cloud.AnalyticsTracker
 import com.adapty.internal.domain.ProfileInteractor
 import com.adapty.internal.domain.PurchasesInteractor
@@ -25,6 +26,7 @@ internal class LifecycleAwareRequestRunner(
     private val purchasesInteractor: PurchasesInteractor,
     private val analyticsTracker: AnalyticsTracker,
     private val cacheRepository: CacheRepository,
+    private val analyticsEventQueueDispatcher: AnalyticsEventQueueDispatcher,
 ) : LifecycleManager.StateCallback {
 
     private val PERIODIC_REQUEST_INTERVAL = (60 * 1000).toLong()
@@ -46,6 +48,7 @@ internal class LifecycleAwareRequestRunner(
 
     init {
         lifecycleManager.stateCallback = this
+        refreshProfileOnHighPriorityEventsDelivered()
     }
 
     private val areRequestsAllowed = AtomicBoolean(false)
@@ -100,6 +103,17 @@ internal class LifecycleAwareRequestRunner(
             scheduleGetProfileJob?.cancel()
         }
         scheduleGetProfileJob = null
+    }
+
+    private fun refreshProfileOnHighPriorityEventsDelivered() {
+        execute {
+            analyticsEventQueueDispatcher.highPriorityEventsDelivered
+                .collect {
+                    profileInteractor.refreshProfileIfSynced()
+                        .catch { }
+                        .collect()
+                }
+        }
     }
 
     private fun handleAppOpenedEvent() {

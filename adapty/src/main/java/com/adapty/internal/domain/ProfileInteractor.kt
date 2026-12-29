@@ -2,9 +2,10 @@ package com.adapty.internal.domain
 
 import androidx.annotation.RestrictTo
 import com.adapty.internal.data.cache.CacheRepository
+import com.adapty.internal.data.cloud.AnalyticsTracker
 import com.adapty.internal.data.cloud.CloudRepository
 import com.adapty.internal.data.cloud.Response
-import com.adapty.internal.data.models.AttributionData
+import com.adapty.internal.data.models.AnalyticsEvent
 import com.adapty.internal.data.models.ProfileDto
 import com.adapty.internal.utils.*
 import com.adapty.models.AdaptyIntegrationIdentifier
@@ -12,6 +13,9 @@ import com.adapty.models.AdaptyProfile
 import com.adapty.models.AdaptyProfileParameters
 import com.adapty.utils.AdaptyLogLevel.Companion.ERROR
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
 internal class ProfileInteractor(
@@ -23,6 +27,7 @@ internal class ProfileInteractor(
     private val customAttributeValidator: CustomAttributeValidator,
     private val iPv4Retriever: IPv4Retriever,
     private val offlineProfileManager: OfflineProfileManager,
+    private val analyticsTracker: AnalyticsTracker,
     private val allowLocalPAL: Boolean,
 ) {
 
@@ -59,6 +64,16 @@ internal class ProfileInteractor(
                 .map { profileMapper.map(it) }
         }
     }
+
+    fun refreshProfileIfSynced(): Flow<ProfileDto> =
+        flow {
+            if (!authInteractor.isAuthDataSynced()) return@flow
+            val (profile, request) = cloudRepository.getProfile()
+            val profileIdWhenSent = request.currentDataWhenSent?.profileId
+            if (cacheRepository.getProfileId() == profileIdWhenSent)
+                emit(cacheRepository.updateOnProfileReceived(profile, profileIdWhenSent))
+        }
+            .retryIfNecessary(DEFAULT_RETRY_COUNT)
 
     fun updateProfile(params: AdaptyProfileParameters?, maxAttemptCount: Long = DEFAULT_RETRY_COUNT) =
         validateCustomAttributes(params?.customAttributes?.map)
@@ -116,30 +131,38 @@ internal class ProfileInteractor(
         updateProfile(params = null, INFINITE_RETRY)
 
     fun updateExternalAttribution(attribution: Map<String, Any>, provider: String) =
-        updateExternalAttribution {
-            attributionHelper.createAttributionData(attribution, provider, cacheRepository.getProfileId())
-        }
+        updateExternalAttribution(provider) { attributionHelper.toAttributionJson(attribution) }
 
     fun updateExternalAttribution(attributionJson: String, provider: String) =
-        updateExternalAttribution {
-            attributionHelper.createAttributionData(attributionJson, provider, cacheRepository.getProfileId())
-        }
+        updateExternalAttribution(provider) { attributionHelper.validateAttributionJson(attributionJson) }
 
-    private fun updateExternalAttribution(attributionData: () -> AttributionData) =
-        authInteractor.runWhenAuthDataSynced {
-            cloudRepository.updateExternalAttribution(attributionData())
+    private fun updateExternalAttribution(provider: String, attributionJson: () -> String) =
+        trackProfileEvent(AnalyticsEvent.SET_ATTRIBUTION_DATA) {
+            mapOf(
+                "source" to provider,
+                "attribution_json" to attributionJson(),
+            )
         }
-            .map { (profile, request) ->
-                cacheRepository.updateOnProfileReceived(
-                    profile,
-                    request.currentDataWhenSent?.profileId,
-                )
-                Unit
-            }
 
     fun setIntegrationIdentifiers(identifiers: List<AdaptyIntegrationIdentifier>) =
+        trackProfileEvent(AnalyticsEvent.SET_INTEGRATION_IDENTIFIERS) {
+            mapOf("identifiers" to identifiers.toKeyValueMap())
+        }
+
+    private fun trackProfileEvent(eventName: String, params: () -> Map<String, Any>): Flow<Unit> =
         authInteractor.runWhenAuthDataSynced {
-            cloudRepository.setIntegrationIdentifiers(identifiers.toKeyValueMap())
+            val profileId = cacheRepository.getProfileId()
+            val params = params()
+            suspendCancellableCoroutine { continuation ->
+                analyticsTracker.trackEvent(
+                    eventName,
+                    params,
+                    completion = { error ->
+                        if (error == null) continuation.resume(Unit) else continuation.resumeWithException(error)
+                    },
+                    profileId = profileId,
+                )
+            }
         }
 
     fun syncCrossPlacementInfo(replacementProfileId: String? = null) =

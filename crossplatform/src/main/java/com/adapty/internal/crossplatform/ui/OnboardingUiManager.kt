@@ -39,9 +39,9 @@ internal class OnboardingUiManager(
         cachedOnboardingUiData.remove(key)
     }
 
-    fun hasData(key: String) = cachedOnboardingUiData[key] != null
-
     var isShown = false
+
+    val shownEmbeddedView = ShownEmbeddedView<AdaptyUiOnboardingDialogFragment>()
 
     var uiEventsObserver: ((event: AdaptyUiEvent) -> Unit)? = null
 

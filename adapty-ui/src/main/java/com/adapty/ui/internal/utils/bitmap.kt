@@ -106,6 +106,26 @@ private fun getBitmap(context: Context, image: Asset.Image, reqDim: Int = 0, dim
         is Asset.Image.Source.Bitmap -> source.bitmap
         is Asset.Image.Source.Uri -> getBitmap(context, source, reqDim, dim)
         is Asset.Image.Source.AndroidAsset -> getBitmap(context, source, reqDim, dim)
+    } ?: getAnimatedWebpFirstFrame(context, image.source, reqDim, dim)
+}
+
+private fun getAnimatedWebpFirstFrame(context: Context, source: Asset.Image.Source, reqDim: Int, dim: Dimension): Bitmap? {
+    return runCatching {
+        openStream(context, source)?.use { input -> decodeAnimatedWebpFirstFrame(input, reqDim, dim) }
+    }.getOrElse { e ->
+        log(ERROR) { "$LOG_PREFIX_ERROR animated WebP error: ${e.localizedMessage}" }
+        null
+    }
+}
+
+private fun openStream(context: Context, source: Asset.Image.Source): InputStream? {
+    return when (source) {
+        is Asset.Image.Source.Base64Str -> source.imageBase64
+            ?.let { runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull() }
+            ?.inputStream()
+        is Asset.Image.Source.Bitmap -> null
+        is Asset.Image.Source.Uri -> context.contentResolver?.openInputStream(source.uri)
+        is Asset.Image.Source.AndroidAsset -> context.assets?.open(source.path)
     }
 }
 
@@ -164,7 +184,7 @@ private fun BitmapFactory.Options.updateInSampleSize(reqDim: Int, dim: Dimension
     )
 }
 
-private fun calculateInSampleSize(initialDimValue: Int, reqDimValue: Int): Int {
+internal fun calculateInSampleSize(initialDimValue: Int, reqDimValue: Int): Int {
     var inSampleSize = 1
     if (initialDimValue > reqDimValue) {
         val half: Int = initialDimValue / 2

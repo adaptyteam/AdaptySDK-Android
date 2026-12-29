@@ -14,6 +14,8 @@ class AdaptyUiDialog : DialogFragment() {
 
     private val listener: Listener? get() = flowUiManager?.onDialogActionListener
 
+    private var isSaved = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (listener == null)
@@ -41,6 +43,19 @@ class AdaptyUiDialog : DialogFragment() {
                 }
             }
             .create()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        isSaved = true
+    }
+
+    override fun onDestroy() {
+        val isHostRecreated = !isRemoving && activity?.isFinishing == false
+        if (isHostRecreated && !isSaved) {
+            flowUiManager?.answerLostDialog()
+        }
+        super.onDestroy()
     }
 
     override fun onCancel(dialog: DialogInterface) {

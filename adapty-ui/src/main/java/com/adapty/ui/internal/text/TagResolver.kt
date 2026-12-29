@@ -42,7 +42,7 @@ internal class TagResolver(
     private val priceFormatter: PriceFormatter,
     private val priceConverter: PriceConverter,
     var customTagResolver: AdaptyUiTagResolver,
-    private val locale: Locale = Locale.getDefault(),
+    private val storeLocale: Locale,
     private val missingTagHandler: ((tag: String, kind: MissingTagKind) -> String?)? = null,
 ) {
 
@@ -112,13 +112,13 @@ internal class TagResolver(
             ProductTags.title -> product.localizedTitle
             ProductTags.description -> product.localizedDescription
             ProductTags.price -> product.price.localizedString
-            ProductTags.priceAmount -> formatPriceAmount(product.price)
-            ProductTags.priceAmountInteger -> formatPriceAmountInteger(product.price)
-            ProductTags.priceAmountFraction -> formatPriceAmountFraction(product.price)
+            ProductTags.priceAmount -> priceAmountParts(product.price).amount
+            ProductTags.priceAmountInteger -> priceAmountParts(product.price).integer
+            ProductTags.priceAmountFraction -> priceAmountParts(product.price).fraction
             ProductTags.billingPrice -> product.price.localizedString
-            ProductTags.billingPriceAmount -> formatPriceAmount(product.price)
-            ProductTags.billingPriceAmountInteger -> formatPriceAmountInteger(product.price)
-            ProductTags.billingPriceAmountFraction -> formatPriceAmountFraction(product.price)
+            ProductTags.billingPriceAmount -> priceAmountParts(product.price).amount
+            ProductTags.billingPriceAmountInteger -> priceAmountParts(product.price).integer
+            ProductTags.billingPriceAmountFraction -> priceAmountParts(product.price).fraction
             ProductTags.currencyCode -> product.price.currencyCode
             ProductTags.currencySymbol -> product.price.currencySymbol
             ProductTags.subscriptionPeriod -> product.subscriptionDetails?.localizedSubscriptionPeriod
@@ -130,49 +130,35 @@ internal class TagResolver(
             ProductTags.offerPrice -> firstDiscountOfferIfExists?.price?.localizedString
             ProductTags.offerPeriod -> firstDiscountOfferIfExists?.localizedSubscriptionPeriod
             ProductTags.offerNumberOfPeriods -> firstDiscountOfferIfExists?.localizedNumberOfPeriods
-            ProductTags.offerPricePerDay -> createOfferPricePerPeriodText(firstDiscountOfferIfExists, DAY)
-            ProductTags.offerPricePerWeek -> createOfferPricePerPeriodText(firstDiscountOfferIfExists, WEEK)
-            ProductTags.offerPricePerMonth -> createOfferPricePerPeriodText(firstDiscountOfferIfExists, MONTH)
-            ProductTags.offerPricePerYear -> createOfferPricePerPeriodText(firstDiscountOfferIfExists, YEAR)
+            ProductTags.offerPricePerDay -> createOfferPricePerPeriodText(product, firstDiscountOfferIfExists, DAY)
+            ProductTags.offerPricePerWeek -> createOfferPricePerPeriodText(product, firstDiscountOfferIfExists, WEEK)
+            ProductTags.offerPricePerMonth -> createOfferPricePerPeriodText(product, firstDiscountOfferIfExists, MONTH)
+            ProductTags.offerPricePerYear -> createOfferPricePerPeriodText(product, firstDiscountOfferIfExists, YEAR)
             else -> ""
         }.orEmpty()
         return StringWrapper.Str(text, item.attrs?.let { ComposeTextAttrs.from(it, textElementAttrs, assets) }, item.actions)
     }
 
     private fun createPricePerPeriodText(product: AdaptyPaywallProduct, targetUnit: AdaptyPeriodUnit): String? {
-        val subscriptionPeriod = product.subscriptionDetails?.subscriptionPeriod
-        val price = product.price
-        val unit =
-            subscriptionPeriod?.unit?.takeIf { it in listOf(DAY, WEEK, MONTH, YEAR) } ?: return null
-        val numberOfUnits = subscriptionPeriod.numberOfUnits.takeIf { it > 0 } ?: return null
-        val localizedPrice = price.localizedString
-        return when {
-            unit == targetUnit && numberOfUnits == 1 -> localizedPrice
-            else -> {
-                val pricePerPeriod = when (targetUnit) {
-                    unit -> price.amount.divide(
-                        numberOfUnits.toBigDecimal(),
-                        4,
-                        RoundingMode.CEILING
-                    )
-                    DAY -> priceConverter.toDaily(price.amount, unit, numberOfUnits)
-                    WEEK -> priceConverter.toWeekly(price.amount, unit, numberOfUnits)
-                    MONTH -> priceConverter.toMonthly(price.amount, unit, numberOfUnits)
-                    else -> priceConverter.toYearly(price.amount, unit, numberOfUnits)
-                }
-                priceFormatter.format(pricePerPeriod, localizedPrice)
-            }
-        }
+        val subscriptionPeriod = product.subscriptionDetails?.subscriptionPeriod ?: return null
+        if (subscriptionPeriod.unit == targetUnit && subscriptionPeriod.numberOfUnits == 1)
+            return product.price.localizedString
+        val pricePerPeriod = priceConverter.pricePer(
+            shownAmount(product.price),
+            subscriptionPeriod.unit,
+            subscriptionPeriod.numberOfUnits,
+            targetUnit,
+        ) ?: return null
+        return formatPricePerPeriod(product, pricePerPeriod)
     }
 
     private fun createOfferPricePerPeriodText(
+        product: AdaptyPaywallProduct,
         offer: AdaptyProductDiscountPhase?,
         targetUnit: AdaptyPeriodUnit,
     ): String? {
         offer ?: return null
         val period = offer.subscriptionPeriod
-        val unit = period.unit.takeIf { it in listOf(DAY, WEEK, MONTH, YEAR) } ?: return null
-        val numberOfUnits = period.numberOfUnits.takeIf { it > 0 } ?: return null
 
         val effectiveAmount: BigDecimal
         val repeatCount: Int
@@ -182,72 +168,65 @@ internal class TagResolver(
                 repeatCount = 1
             }
             PaymentMode.PAY_UPFRONT -> {
-                effectiveAmount = offer.price.amount
+                effectiveAmount = shownAmount(offer.price)
                 repeatCount = offer.numberOfPeriods
             }
             else -> {
-                effectiveAmount = offer.price.amount
+                effectiveAmount = shownAmount(offer.price)
                 repeatCount = 1
             }
         }
+        val isOwnPeriod = period.unit == targetUnit && period.numberOfUnits == 1 && repeatCount == 1
+        if (isOwnPeriod && offer.paymentMode != PaymentMode.FREE_TRIAL)
+            return offer.price.localizedString
 
-        if (effectiveAmount.compareTo(BigDecimal.ZERO) == 0) {
-            return priceFormatter.format(BigDecimal.ZERO, offer.price.localizedString)
-        }
-
-        val singlePeriodPrice = when (targetUnit) {
-            unit -> effectiveAmount.divide(numberOfUnits.toBigDecimal(), 4, RoundingMode.CEILING)
-            DAY -> priceConverter.toDaily(effectiveAmount, unit, numberOfUnits)
-            WEEK -> priceConverter.toWeekly(effectiveAmount, unit, numberOfUnits)
-            MONTH -> priceConverter.toMonthly(effectiveAmount, unit, numberOfUnits)
-            else -> priceConverter.toYearly(effectiveAmount, unit, numberOfUnits)
-        }
-
-        val pricePerPeriod = if (repeatCount > 1) {
-            singlePeriodPrice.divide(repeatCount.toBigDecimal(), 4, RoundingMode.CEILING)
-        } else {
-            singlePeriodPrice
-        }
-        return priceFormatter.format(pricePerPeriod, offer.price.localizedString)
+        val pricePerPeriod = priceConverter.pricePer(
+            effectiveAmount,
+            period.unit,
+            period.numberOfUnits,
+            targetUnit,
+            repeatCount,
+        ) ?: return null
+        return formatPricePerPeriod(product, pricePerPeriod)
     }
 
-    private fun fractionDigitsForCurrency(currencyCode: String): Int {
-        return try {
-            Currency.getInstance(currencyCode).defaultFractionDigits
-        } catch (_: Exception) {
-            2
-        }
-    }
+    private fun formatPricePerPeriod(product: AdaptyPaywallProduct, value: BigDecimal): String =
+        priceStyle(product.price)?.format(value)
+            ?: priceFormatter.format(
+                value.setScale(fallbackFractionDigits(product.price.currencyCode), RoundingMode.CEILING),
+                product.price.localizedString,
+            )
 
-    private fun formatPriceAmount(price: AdaptyPaywallProduct.Price): String {
-        val fractionDigits = fractionDigitsForCurrency(price.currencyCode)
-        val formatter = NumberFormat.getInstance(locale)
+    private fun priceAmountParts(price: AdaptyPaywallProduct.Price): PriceStyle.AmountParts =
+        priceStyle(price)?.let { style -> style.amountParts(style.amount) } ?: fallbackAmountParts(price)
+
+    private fun fallbackAmountParts(price: AdaptyPaywallProduct.Price): PriceStyle.AmountParts {
+        val fractionDigits = fallbackFractionDigits(price.currencyCode)
+        val amount = price.amount.setScale(fractionDigits, RoundingMode.HALF_EVEN)
+        val formatter = NumberFormat.getInstance(storeLocale)
+        formatter.isGroupingUsed = true
         formatter.minimumFractionDigits = fractionDigits
         formatter.maximumFractionDigits = fractionDigits
-        formatter.isGroupingUsed = true
-        return formatter.format(price.amount)
-    }
-
-    private fun formatPriceAmountInteger(price: AdaptyPaywallProduct.Price): String {
-        val formatter = NumberFormat.getInstance(locale)
+        val text = formatter.format(amount)
         formatter.maximumFractionDigits = 0
-        formatter.roundingMode = RoundingMode.DOWN
-        formatter.isGroupingUsed = true
-        return formatter.format(price.amount)
+        val integer = formatter.format(amount.setScale(0, RoundingMode.DOWN))
+        val fraction = amount.abs().toPlainString().substringAfter('.', "").ifEmpty { null }
+        return PriceStyle.AmountParts(text, integer, fraction)
     }
 
-    private fun formatPriceAmountFraction(price: AdaptyPaywallProduct.Price): String? {
-        val fractionDigits = fractionDigitsForCurrency(price.currencyCode)
-        if (fractionDigits <= 0) return null
-        val multiplier = BigDecimal.TEN.pow(fractionDigits)
-        val scaled = price.amount.multiply(multiplier)
-            .setScale(0, RoundingMode.HALF_UP)
-            .toBigInteger()
-            .abs()
-        val modulus = multiplier.toBigInteger()
-        val fraction = scaled.mod(modulus)
-        return fraction.toString().padStart(fractionDigits, '0')
+    private val priceStyles = HashMap<Pair<String, BigDecimal>, PriceStyle?>()
+
+    private val languageGrouping: PriceGrouping by lazy { PriceGrouping.of(storeLocale.language) }
+
+    private fun priceStyle(price: AdaptyPaywallProduct.Price): PriceStyle? {
+        val key = price.localizedString to price.amount
+        return priceStyles.getOrPut(key) {
+            PriceStyle.parse(price.localizedString, price.amount, languageGrouping)
+        }
     }
+
+    private fun shownAmount(price: AdaptyPaywallProduct.Price): BigDecimal =
+        priceStyle(price)?.amount ?: price.amount
 
     @Composable
     fun tryResolveVirtualCurrencyTag(
@@ -402,5 +381,12 @@ private object ProductTags {
         offerPricePerYear,
     )
 }
+
+private val FALLBACK_FRACTION_DIGITS = mapOf("COP" to 0, "HUF" to 0, "IDR" to 0, "RSD" to 2)
+
+private fun fallbackFractionDigits(currencyCode: String): Int =
+    FALLBACK_FRACTION_DIGITS[currencyCode]
+        ?: runCatching { Currency.getInstance(currencyCode).defaultFractionDigits }.getOrNull()?.takeIf { it >= 0 }
+        ?: 2
 
 private val NO_VIRTUAL_CURRENCIES: StateFlow<Map<String, Long>?> = MutableStateFlow(null)
