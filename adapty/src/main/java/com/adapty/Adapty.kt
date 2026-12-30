@@ -870,6 +870,7 @@ public object Adapty {
             lock.writeLock().lock()
             Dependencies.init(context.applicationContext, config)
             adaptyInternal.init(config.apiKey)
+            Dependencies.onInitialDepsCreated?.invoke()
             isActivated = true
         } finally {
             lock.writeLock().unlock()

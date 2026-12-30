@@ -12,7 +12,7 @@ public class DIObject<T>(
     private val initializer: () -> T,
     private val initType: InitType = InitType.SINGLETON
 ) {
-    private var cachedObject: T? = null
+    private val singleton = lazy(initializer)
 
     @JvmSynthetic
     internal fun provide(): T {
@@ -21,7 +21,7 @@ public class DIObject<T>(
                 initializer()
             }
             else -> {
-                cachedObject ?: initializer().also { cachedObject = it }
+                singleton.value
             }
         }
     }

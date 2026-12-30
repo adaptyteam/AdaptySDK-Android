@@ -36,6 +36,7 @@ import com.google.gson.stream.JsonWriter
 import kotlinx.coroutines.sync.Semaphore
 import java.math.BigDecimal
 import java.util.*
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.LazyThreadSafetyMode.NONE
 import kotlin.reflect.KClass
@@ -71,7 +72,7 @@ public object Dependencies {
     }
 
     @get:JvmSynthetic
-    internal val map = hashMapOf<KClass<*>, Map<String?, DIObject<*>>>()
+    internal val map = ConcurrentHashMap<KClass<*>, Map<String?, DIObject<*>>>()
 
     private const val BASE = "base"
     private const val ANALYTICS = "analytics"
@@ -768,6 +769,5 @@ public object Dependencies {
                 }),
             )
         )
-        onInitialDepsCreated?.invoke()
     }
 }
